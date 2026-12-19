@@ -102,6 +102,7 @@ import Observation
     }
 
     func setFilter(_ f: QuizFilter) {
+        guard f != filter else { return } // re-tapping the current filter keeps your place
         filter = f
         restart()
     }

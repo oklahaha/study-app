@@ -44,6 +44,7 @@ struct SectionsView: View {
                 Text(title)
                 if let domain {
                     Text(domain.title).font(.subheadline).foregroundStyle(.secondary)
+                    Text(domain.blurb).font(.footnote).foregroundStyle(.secondary)
                     Text("Exam weight \(domain.weight)%").font(.footnote).foregroundStyle(.secondary)
                 }
             }

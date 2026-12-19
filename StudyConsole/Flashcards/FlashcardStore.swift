@@ -121,6 +121,7 @@ nonisolated struct FlashcardSave: Codable, Equatable, Sendable {
     }
 
     func setFilter(_ f: DeckFilter) {
+        guard f != filter else { return } // re-tapping the current filter keeps the queue and Undo
         filter = f
         rebuild()
     }

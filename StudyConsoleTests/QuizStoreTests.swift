@@ -174,3 +174,23 @@ struct QuizStoreTests {
         #expect(store().bankTally.answered == 0, "the reset is saved")
     }
 }
+
+@MainActor
+struct QuizStoreFilterTests {
+    let file: SaveFile<QuizSave> = Fixtures.tempSave("quiz")
+
+    @Test func reselectingTheSameFilterKeepsYourPlace() {
+        let s = QuizStore(items: (1...5).map { FilterItem(id: String($0)) }, save: file,
+                          cut: { $0.sections.isEmpty ? nil : Set($0.sections.map(String.init)) })
+        s.go(to: 3)
+        s.setFilter(QuizFilter())
+        #expect(s.pos == 3, "tapping the filter that is already on must not restart the run")
+    }
+}
+
+private struct FilterItem: Quizzable {
+    let id: String
+    var key: String { id }
+    var answers: [String] { ["A"] }
+    var optionLabels: [String] { ["A", "B"] }
+}

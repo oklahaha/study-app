@@ -119,6 +119,14 @@ struct FlashcardStoreTests {
         #expect(full.counts.due == 24)
     }
 
+    @Test func reselectingTheSameFilterKeepsUndo() {
+        let s = store()
+        s.reveal()
+        s.grade(.good)
+        s.setFilter(DeckFilter())
+        #expect(s.canUndo, "tapping the filter that is already on must not rebuild the queue")
+    }
+
     @Test func nextDueIsTomorrowWhenNewCardsWaitForTheLimit() {
         let s = store()
         s.setLimits(Limits(newPerDay: 1, reviewPerDay: 200))

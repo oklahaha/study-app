@@ -86,14 +86,13 @@ private struct BundleSchemeHandler: URLSchemeHandler {
 
 /// Applies `NotesPage.decision` to every navigation the page attempts.
 private struct NotesDecider: WebPage.NavigationDeciding {
-    static let baseURL = NotesPage.baseURL
     let onNote: @MainActor (String) -> Void
     let onExternal: @MainActor (URL) -> Void
 
     mutating func decidePolicy(for action: WebPage.NavigationAction,
                                preferences: inout WebPage.NavigationPreferences) async -> WKNavigationActionPolicy {
         guard let url = action.request.url else { return .cancel }
-        switch NotesPage.decision(for: url, baseURL: Self.baseURL) {
+        switch NotesPage.decision(for: url, baseURL: NotesPage.baseURL) {
         case .allow:
             return .allow
         case .openNote(let slug):

@@ -30,6 +30,14 @@ struct ReminderTests {
         #expect(plan.first?.fireDate == at(dayOffset: 5, hour: 19))
     }
 
+    @MainActor @Test func reminderPlanWaitsForTheDeckAndClearsWhenOff() {
+        let on = AppSave(reminderOn: true)
+        #expect(Library.reminderPlan(on, .loading, now: Fixtures.now) == nil, "a deck still loading leaves pending reminders alone")
+        #expect(Library.reminderPlan(AppSave(reminderOn: false), .loading, now: Fixtures.now) == [])
+        let store = FlashcardStore(cards: [Fixtures.card("c1")], save: Fixtures.tempSave("cards"), now: { Fixtures.now })
+        #expect(Library.reminderPlan(on, .ready(store), now: Fixtures.now)?.isEmpty == false)
+    }
+
     @Test func bodyCountsFlashcards() {
         #expect(Reminder.body(1) == "1 flashcard to study")
         #expect(Reminder.body(12) == "12 flashcards to study")

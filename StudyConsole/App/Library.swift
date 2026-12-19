@@ -54,13 +54,17 @@ enum DSAIRoute: Hashable { case flashcards, quiz, notes, note(String) }
 
     /// Replaces the pending reminders: one per day for two weeks while the reminder is on, none when off.
     func rescheduleReminders() async {
-        let s = app.settings
-        guard s.reminderOn, case .ready(let store) = flashcards else {
-            await ReminderScheduler.reschedule([])
-            return
+        if let plan = Self.reminderPlan(app.settings, flashcards, now: .now) {
+            await ReminderScheduler.reschedule(plan)
         }
-        await ReminderScheduler.reschedule(
-            Reminder.plan(from: .now, hour: s.reminderHour, minute: s.reminderMinute, count: store.studyCount(at:)))
+    }
+
+    /// The reminders to schedule: none when the setting is off; nil, leaving the pending ones alone, while
+    /// the deck can't be counted (still loading, or its file failed).
+    static func reminderPlan(_ s: AppSave, _ flashcards: Loaded<FlashcardStore>, now: Date) -> [ReminderPlanItem]? {
+        guard s.reminderOn else { return [] }
+        guard case .ready(let store) = flashcards else { return nil }
+        return Reminder.plan(from: now, hour: s.reminderHour, minute: s.reminderMinute, count: store.studyCount(at:))
     }
 
     private func examStore(_ file: Result<[ExamQuestion], ContentError>, _ bank: ExamBank) -> Loaded<QuizStore<ExamQuestion>> {
