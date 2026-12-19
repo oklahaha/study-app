@@ -15,4 +15,9 @@ enum Fixtures {
         Card(id: id, front: "front \(id)", back: "back \(id)", course: course, unit: unit,
              topic: "", tag: "\(course)::\(unit)", deck: "\(course)_\(unit)")
     }
+
+    /// A save file in a fresh temporary directory.
+    static func tempSave<T>(_ name: String) -> SaveFile<T> {
+        SaveFile(name: name, directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    }
 }
