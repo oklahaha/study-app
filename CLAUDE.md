@@ -84,3 +84,20 @@ to port.
   Terminal fallback: `xcodebuild test -scheme StudyConsole -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -only-testing:StudyConsoleTests/<Suite>`.
 - Refresh the data after the web repo changes it (then rebuild):
   `cp ~/Documents/professional_machine_learning_engineer/quiz-app/data/{questions,aif-questions,cards,dsai-questions,notes}.json StudyConsole/Content/`
+
+## Architecture
+
+- Feature folders under `StudyConsole/`: `App/` (entry, tabs, `Library` that loads the data and owns one store
+  per mode), `Content/` (the five JSON files, Codable models, `ExamBank` sections), `Shared/`, `Quiz/`,
+  `Flashcards/`, `Notes/` (reader plus `Web/` with KaTeX and `notes.css`), `Today/`, `DSAI/`.
+- Pure ports of the web `lib/` live in `Shared/` (`Hash`, `Format`, `Rich`, `DeckFilter`), `Quiz/` (`Presenter`,
+  `QuizRun`) and `Flashcards/` (`SRS`); their tests port the web's test cases plus parity values from node.
+- `@Observable` main-actor stores (`QuizStore`, `FlashcardStore`, `AppStore`) save JSON in Application Support
+  through `SaveFile` on every change; an unreadable file is renamed `*.corrupt-<time>.json`, never overwritten.
+- DSAI formulas: SwiftMath draws them into inline images (`MathImage`, `RichText`); `LaTeXCompat.rewrites` maps
+  any command SwiftMath lacks, and `MathTests/everyBundledFormulaParses` fails on a formula it can't parse.
+- Notes: a SwiftUI `WebView` served from `studyconsole://notes/` by a scheme handler (bundled KaTeX
+  auto-render, `notes.css`); a `file://` base would make WebKit drop `/dsai/notes/…` links as outside the sandbox.
+- Add a package with `xcrun xcodeproj pkg add <url> --from <version> --product <name> --target StudyConsole`
+  (the project file is Xcode 27's `project.xcproj` format). After moving or editing it outside Xcode, close and
+  reopen the workspace in the MCP. A build started right after creating a file can miss it; build again.
