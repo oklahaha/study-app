@@ -1,0 +1,76 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+A native iOS app (Swift, SwiftUI) that ports the **Study Console** web app in
+`~/Documents/professional_machine_learning_engineer/quiz-app` (Next.js) and adds features that suit a phone.
+`~/Documents/professional_machine_learning_engineer/CLAUDE.md` is the detailed spec for every behaviour
+below. **There is no Xcode project yet**: when it is created, add its scheme and build/test commands here.
+
+The web app is fully offline, with no accounts and no backend. It serves three sources:
+
+| Source | Web route | Data, in `quiz-app/data/` | Size |
+|---|---|---|---|
+| Google Professional ML Engineer exam bank | `/pmle` | `questions.json` | 417 questions, 6 exam sections |
+| AWS AI Practitioner (AIF-C01) exam bank | `/aif` | `aif-questions.json` | 533 questions, 5 exam domains |
+| MSc Data Science & AI flashcards (SM-2) | `/dsai/flashcards` | `cards.json` | 1,813 cards, 4 courses, 42 units |
+| MSc DSAI multiple choice | `/dsai/quiz` | `dsai-questions.json` | 853 questions, same units |
+| MSc DSAI revision notes | `/dsai/notes` | `notes.json` | 47 HTML pages |
+
+PMLE and AIF-C01 are one quiz screen over two banks. The DSAI modes share nothing with them but the theme.
+
+## The web repo owns the content
+
+- **This project is the iOS app only: never edit the web repo from here.** The user keeps using both apps,
+  and each keeps its own progress; there is no sync between them.
+- The JSON files are generated and hand-corrected in the web repo (PDF extractors, `npm run cards|mcq|notes`,
+  its `/dsai-sync` command), and new DSAI lectures land there often. The user copies updated files into
+  this project by hand. Treat the copies here as read-only, and expect any of them to be replaced by a
+  newer one: no code or test may depend on an item count or position (the web's `lib/format.test.ts`
+  pins exact counts; don't port those assertions).
+- Exam-section titles, real exam weights and `PASS_MARK = 70` live in code, not in the JSON
+  (`quiz-app/lib/domains.ts`). DSAI course and unit labels are derived from the data (`lib/dsai.ts`); never
+  hardcode them.
+
+## What the port must keep
+
+The web `quiz-app/lib/*.ts` modules are pure functions, and their `lib/*.test.ts` files are the test cases
+to port.
+
+- **Progress is keyed by item id, never by position.** PMLE/AIF ids are the dumps' own question numbers
+  (AIF skips the HOTSPOT questions, so it has gaps: never renumber). DSAI card and question ids are 12-hex
+  content hashes that survive a rebuild. On load, coerce stored values into range as each web `load()`
+  does, but unlike the web, keep saved entries for ids missing from the current files and ignore them: a
+  partial manual copy must never erase history. Counts iterate the bank, never the saved entries.
+- **SM-2 scheduler** (`lib/srs.ts`, Anki's parameters): pure, with `now` passed in. Grade-button labels are
+  `schedule()` run four times (`previewIntervals`), so a label can't disagree with the tap. Graduating
+  intervals are never fuzzed; review fuzz is seeded off the card id. Reviews fall due at local midnight;
+  learning steps are minute-precise. Daily limits (default 20 new, 200 reviews) count what was already done
+  today. A card still in learning goes back 3 places in the queue, not to the front.
+- **Hashes and the shuffle LCG** (`seedFrom` in `lib/srs.ts`, `lib/present.ts`, `lib/mcq-present.ts`) rely on
+  JS `Math.imul` / `>>> 0` over UTF-16 code units. Port them with `UInt32` wrapping operators (`&*`, `&+`):
+  Swift's plain `*` traps on overflow.
+- **Shuffle is always on**, for question order and for options. Answers are stored and scored in the
+  original option labels; only the view is relabelled A, B, C. PMLE/AIF explanations that cite "Option X"
+  are remapped to the shown letter; the DSAI decks are written never to cite a letter.
+- **Scoring:** more than one answer letter means multi-select, scored by exact set match.
+- **Doubtful questions:** `needsReview` means "do not trust this answer". Show a warning badge and, once the
+  answer is revealed, the `reviewNote`. Show a `reference` as a link only if it is an absolute http(s) URL
+  (`parseReferences` in `lib/format.ts`).
+- **Text markup:** PMLE/AIF options flatten numbered steps onto one line and explanations run together;
+  `lib/format.ts` re-splits both and pulls ```-fenced code out of stems. DSAI text has inline `` `code` `` and
+  ~3,500 `$LaTeX$` formulas, with `\$` for a literal dollar (`lib/rich.ts`). Notes are sanitised HTML with
+  `$$…$$` / `\(…\)` math (`lib/notes-math.ts`), written in Cantonese (Traditional Chinese) mixed with English.
+- **Deck filter** (`lib/deck.ts`): whole courses, plus units that narrow their course. An empty filter means
+  everything, and a filter that matches nothing falls back to the whole deck, never an empty run.
+- **Colour:** green and red mean right and wrong, nothing else. Exam sections are not colour-coded; a
+  section's score is coloured against `PASS_MARK`.
+
+## Xcode
+
+- Toolchain on this machine: Xcode 27.3, Swift 6.4, iOS 27.3 simulators (iPhone 18 Pro, iPad Pro 13-inch (M5), …).
+- Build, test and preview through the Xcode MCP tools, as the user asked: `XcodeOpenWorkspace` first (the
+  other tools need the workspace id it returns), then `BuildProject`, `RunSomeTests` / `RunAllTests` (test
+  ids from `GetTestList`), `RenderPreview`, and `XcodeRefreshCodeIssuesInFile` for quick per-file errors.
