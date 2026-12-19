@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 A native iOS app (Swift, SwiftUI) that ports the **Study Console** web app in
 `~/Documents/professional_machine_learning_engineer/quiz-app` (Next.js) and adds features that suit a phone.
 `~/Documents/professional_machine_learning_engineer/CLAUDE.md` is the detailed spec for every behaviour
-below. **There is no Xcode project yet**: when it is created, add its scheme and build/test commands here.
+below. The app is `StudyConsole.xcodeproj` at the repo root (see Xcode below).
 
 The web app is fully offline, with no accounts and no backend. It serves three sources:
 
@@ -74,3 +74,13 @@ to port.
 - Build, test and preview through the Xcode MCP tools, as the user asked: `XcodeOpenWorkspace` first (the
   other tools need the workspace id it returns), then `BuildProject`, `RunSomeTests` / `RunAllTests` (test
   ids from `GetTestList`), `RenderPreview`, and `XcodeRefreshCodeIssuesInFile` for quick per-file errors.
+- Project: `StudyConsole.xcodeproj` (Xcode 27's `project.xcproj` format), scheme `StudyConsole`, app target
+  `StudyConsole/`, Swift Testing target `StudyConsoleTests/` (hosted in the app, so `Bundle.main` is the app).
+  `StudyConsoleUITests/` is deliberately empty. iOS 26.0 minimum, Swift 6, default actor isolation
+  `MainActor` in the app: declare models and pure logic `nonisolated`.
+- Folders are synchronized: every file under `StudyConsole/` and `StudyConsoleTests/` is in its target with
+  no project edit, and resources land flat in the bundle root, so resource file names must be unique.
+- Run one suite: `RunSomeTests` with target `StudyConsoleTests` and id `<Suite>` (or `<Suite>/<test>()`).
+  Terminal fallback: `xcodebuild test -scheme StudyConsole -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -only-testing:StudyConsoleTests/<Suite>`.
+- Refresh the data after the web repo changes it (then rebuild):
+  `cp ~/Documents/professional_machine_learning_engineer/quiz-app/data/{questions,aif-questions,cards,dsai-questions,notes}.json StudyConsole/Content/`
