@@ -14,6 +14,8 @@ nonisolated struct AppSave: Codable, Equatable, Sendable {
 
 @MainActor @Observable final class AppStore {
     var selectedTab: AppTab = .today
+    var examsPath: [ExamRoute] = []
+    var dsaiPath: [DSAIRoute] = []
     private(set) var settings: AppSave
 
     private let file: SaveFile<AppSave>
