@@ -108,13 +108,11 @@ struct QuizView<Item: Quizzable, Card: View, Filter: View>: View {
 
     private var navigation: some View {
         HStack {
-            Button("Previous", systemImage: "chevron.backward") { store.go(to: store.pos - 1) }
+            Button { store.go(to: store.pos - 1) } label: { NavLabel(title: "Previous", systemImage: "chevron.backward") }
                 .disabled(store.pos == 0)
             Spacer()
-            Button {
-                store.go(to: store.pos + 1)
-            } label: {
-                Label("Next", systemImage: "chevron.forward").labelStyle(TrailingIconLabelStyle())
+            Button { store.go(to: store.pos + 1) } label: {
+                NavLabel(title: "Next", systemImage: "chevron.forward", trailingIcon: true)
             }
             .disabled(store.pos >= store.run.count - 1)
         }
@@ -122,6 +120,26 @@ struct QuizView<Item: Quizzable, Card: View, Filter: View>: View {
         .padding(.horizontal)
         .padding(.vertical, 8)
         .background(.bar)
+    }
+}
+
+/// "‹ Previous" or "Next ›", and only the icon at accessibility text sizes, where the words would break
+/// across lines (`.iconOnly` keeps the title for VoiceOver).
+struct NavLabel: View {
+    let title: String
+    let systemImage: String
+    var trailingIcon = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let label = Label(title, systemImage: systemImage)
+        if dynamicTypeSize.isAccessibilitySize {
+            label.labelStyle(.iconOnly)
+        } else if trailingIcon {
+            label.labelStyle(TrailingIconLabelStyle())
+        } else {
+            label
+        }
     }
 }
 
@@ -160,16 +178,24 @@ struct OptionButton<Content: View>: View {
     let action: () -> Void
     @ViewBuilder let content: () -> Content
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     private var tone: Color? { revealed ? (isAnswer ? .green : isPicked ? .red : nil) : nil }
     private var accent: Color { tone ?? (isPicked ? .accentColor : .secondary) }
 
     var body: some View {
+        // At accessibility sizes the mark and letter sit above the text, which then gets the full width.
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
         Button(action: action) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: symbol).foregroundStyle(accent)
-                Text(letter).font(.body.weight(.semibold).monospaced())
+            layout {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: symbol).foregroundStyle(accent)
+                    Text(letter).font(.body.weight(.semibold).monospaced())
+                }
                 VStack(alignment: .leading, spacing: 6) { content() }
-                Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -198,9 +224,12 @@ struct OptionButton<Content: View>: View {
 struct CheckRow<Item: Quizzable>: View {
     let store: QuizStore<Item>
     let needed: Int
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        HStack(spacing: 12) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+        layout {
             Button("Check") { store.check() }
                 .buttonStyle(.borderedProminent)
                 .disabled(!store.canCheck)
@@ -240,10 +269,8 @@ struct CardActions<Item: Quizzable>: View {
                 .buttonStyle(.bordered)
             Spacer()
             if store.pos < store.run.count - 1 {
-                Button {
-                    store.go(to: store.pos + 1)
-                } label: {
-                    Label("Next", systemImage: "arrow.right").labelStyle(TrailingIconLabelStyle())
+                Button { store.go(to: store.pos + 1) } label: {
+                    NavLabel(title: "Next", systemImage: "arrow.right", trailingIcon: true)
                 }
                 .buttonStyle(.borderedProminent)
             }
