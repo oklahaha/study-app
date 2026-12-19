@@ -79,17 +79,11 @@ struct TodayView: View {
                     Image(systemName: "chevron.forward").foregroundStyle(.tertiary)
                 } label: {
                     Text(title)
-                    Text(Self.summary(store.bankTally, total: store.items.count))
+                    Text(store.summary)
                 }
             }
             .tint(.primary)
         }
-    }
-
-    static func summary(_ t: (answered: Int, right: Int, wrong: Int), total: Int) -> String {
-        guard t.answered > 0 else { return "Not started · \(total) questions" }
-        let accuracy = Int((Double(t.right) / Double(t.answered) * 100).rounded())
-        return "\(t.answered)/\(total) · \(accuracy)% · \(t.wrong) wrong"
     }
 }
 

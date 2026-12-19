@@ -44,10 +44,8 @@ struct RootView: View {
             }
             Tab("Exams", systemImage: "checklist", value: AppTab.exams) {
                 NavigationStack(path: $app.examsPath) {
-                    Text("Exams")
-                        .navigationDestination(for: ExamRoute.self) { route in
-                            LoadedView(route == .pmle ? library.pmle : library.aif) { _ in Text("Quiz") }
-                        }
+                    ExamsView()
+                        .navigationDestination(for: ExamRoute.self) { ExamQuizScreen(route: $0) }
                 }
             }
             Tab("DSAI", systemImage: "graduationcap", value: AppTab.dsai) {

@@ -108,13 +108,13 @@ struct QuizStoreTests {
 
     @Test func reopensWhereItLeftOff() {
         let s = store()
+        answer(s, "2", ["A"]) // a single-answer item: the shuffle decides what sits at position 3
         s.go(to: 3)
         let key = s.current!.key
-        answer(s, key, ["A"])
 
         let again = store()
         #expect(again.current?.key == key)
-        #expect(again.answer(for: key) == ["A"])
+        #expect(again.answer(for: "2") == ["A"])
         #expect(again.optSeed == s.optSeed)
         #expect(again.optSeed != 0)
     }
