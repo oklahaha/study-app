@@ -1,0 +1,131 @@
+import Foundation
+import Testing
+@testable import StudyConsole
+
+@MainActor
+final class TestClock {
+    var now = Fixtures.now
+}
+
+@MainActor
+struct FlashcardStoreTests {
+    let file: SaveFile<FlashcardSave> = Fixtures.tempSave("flashcards")
+    let clock = TestClock()
+    let cal = Fixtures.calendar
+
+    func cards(_ n: Int) -> [Card] { (1...n).map { Fixtures.card("c\($0)") } }
+
+    func store(_ n: Int = 25, onStudyAction: @escaping () -> Void = {}) -> FlashcardStore {
+        let clock = clock
+        return FlashcardStore(cards: cards(n), save: file, now: { clock.now }, calendar: cal, onStudyAction: onStudyAction)
+    }
+
+    func at(day: Int, hour: Int, minute: Int) -> Date {
+        cal.date(from: DateComponents(year: 2026, month: 1, day: day, hour: hour, minute: minute))!
+    }
+
+    @Test func freshQueueHonoursNewLimit() {
+        #expect(store().queue.count == 20)
+    }
+
+    @Test func gradeGoodRequeuesAndLogs() {
+        var actions = 0
+        let s = store { actions += 1 }
+        let id = s.queue[0]
+        s.reveal()
+        s.grade(.good)
+        #expect(s.state(of: id).phase == .learning)
+        #expect(s.state(of: id).step == 1)
+        #expect(s.queue.firstIndex(of: id) == 3)
+        #expect(s.log[SRS.dayKey(clock.now, calendar: cal)]?.newDone == 1)
+        #expect(actions == 1)
+        #expect(s.undoNote == "Back in 10m")
+        #expect(!s.revealed)
+    }
+
+    @Test func gradeIgnoredUntilRevealed() {
+        let s = store()
+        let queue = s.queue
+        s.grade(.good)
+        #expect(s.queue == queue)
+        #expect(s.states.isEmpty)
+        #expect(!s.canUndo)
+    }
+
+    @Test func undoRestores() {
+        let s = store()
+        let (queue, states, log) = (s.queue, s.states, s.log)
+        s.reveal()
+        s.grade(.easy)
+        #expect(s.undoNote == "Due again in 4d")
+        s.undo()
+        #expect(s.queue == queue)
+        #expect(s.states == states)
+        #expect(s.log == log)
+        #expect(!s.revealed)
+        #expect(!s.canUndo)
+    }
+
+    @Test func filterOrLimitsDropUndo() {
+        let s = store()
+        s.reveal()
+        s.grade(.good)
+        s.setLimits(Limits(newPerDay: 5, reviewPerDay: 200))
+        #expect(!s.canUndo)
+        #expect(s.queue.count == 4, "5 new a day, 1 already seen; the learning card isn't due for 10 minutes")
+
+        s.reveal()
+        s.grade(.good)
+        s.setFilter(DeckFilter(courses: ["COM6001"]))
+        #expect(!s.canUndo)
+
+        s.setLimits(Limits(newPerDay: -3, reviewPerDay: 100_000))
+        #expect(s.limits == Limits(newPerDay: 0, reviewPerDay: 9999))
+    }
+
+    /// Review Focus: the app left open past midnight.
+    @Test func midnightRollover() {
+        clock.now = at(day: 15, hour: 23, minute: 50)
+        let s = store()
+        for _ in 0..<20 {
+            s.reveal()
+            s.grade(.easy)
+        }
+        #expect(s.queue.isEmpty)
+
+        clock.now = at(day: 16, hour: 0, minute: 5)
+        s.refill()
+        #expect(s.queue.count == 5)
+        #expect(Set(s.queue).isDisjoint(with: s.states.keys))
+        #expect(s.log[SRS.dayKey(clock.now, calendar: cal)] == nil)
+        #expect(s.counts.fresh == 5)
+    }
+
+    /// Review Focus: a partial data copy must not erase scheduling history.
+    @Test func orphanStatesSurvive() throws {
+        let due = cal.startOfDay(for: clock.now)
+        var states: [String: CardState] = [:]
+        for i in 1...25 { states["c\(i)"] = CardState(phase: .review, interval: 3, reps: 2, due: due) }
+        try file.save(FlashcardSave(states: states, shuffleSeed: 9))
+
+        let partial = store(20)
+        #expect(partial.counts.total == 20)
+        #expect(partial.counts.due == 20)
+        partial.reveal()
+        partial.grade(.good)
+
+        let full = store(25)
+        for i in 21...25 { #expect(full.state(of: "c\(i)") == states["c\(i)"]) }
+        #expect(full.counts.due == 24)
+    }
+
+    @Test func studyCountMatchesQueue() {
+        let s = store()
+        #expect(s.studyCount(at: clock.now) == s.queue.count)
+        s.reveal()
+        s.grade(.again)
+        #expect(s.nextDue == clock.now.addingTimeInterval(60))
+        #expect(s.studyCount(at: clock.now.addingTimeInterval(60)) == 20,
+                "19 new cards left today, plus the learning card once its step has elapsed")
+    }
+}
