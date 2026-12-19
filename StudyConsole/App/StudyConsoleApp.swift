@@ -50,8 +50,13 @@ struct RootView: View {
             }
             Tab("DSAI", systemImage: "graduationcap", value: AppTab.dsai) {
                 NavigationStack(path: $app.dsaiPath) {
-                    Text("DSAI")
-                        .navigationDestination(for: DSAIRoute.self) { _ in Text("DSAI") }
+                    DSAIView()
+                        .navigationDestination(for: DSAIRoute.self) { route in
+                            switch route {
+                            case .quiz: DSAIQuizScreen()
+                            case .flashcards, .notes, .note: Text("Coming in the next task")
+                            }
+                        }
                 }
             }
         }

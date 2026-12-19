@@ -147,3 +147,109 @@ extension QuizStore {
         return "\(t.answered)/\(items.count) · \(Self.percent(t))% · \(t.wrong) wrong"
     }
 }
+
+// MARK: - Parts both cards share
+
+/// One option: its letter and content. After checking, the answer is green and a wrong pick red.
+struct OptionButton<Content: View>: View {
+    let letter: String
+    let isMulti: Bool
+    let isPicked: Bool
+    let isAnswer: Bool
+    let revealed: Bool
+    let action: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    private var tone: Color? { revealed ? (isAnswer ? .green : isPicked ? .red : nil) : nil }
+    private var accent: Color { tone ?? (isPicked ? .accentColor : .secondary) }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: symbol).foregroundStyle(accent)
+                Text(letter).font(.body.weight(.semibold).monospaced())
+                VStack(alignment: .leading, spacing: 6) { content() }
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(tone?.opacity(0.12) ?? (isPicked ? Color.accentColor.opacity(0.12) : .clear), in: .rect(cornerRadius: 12))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(tone ?? (isPicked ? .accentColor : Color(.separator)), lineWidth: isPicked || tone != nil ? 2 : 1)
+            }
+            .opacity(revealed && tone == nil ? 0.6 : 1)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isPicked ? .isSelected : [])
+        .accessibilityValue(revealed ? (isAnswer ? "correct answer" : isPicked ? "your answer" : "") : "")
+    }
+
+    private var symbol: String {
+        if revealed && isAnswer { return "checkmark.circle.fill" }
+        if revealed && isPicked { return "xmark.circle.fill" }
+        if isMulti { return isPicked ? "checkmark.square.fill" : "square" }
+        return isPicked ? "largecircle.fill.circle" : "circle"
+    }
+}
+
+/// Check, and why it isn't ready yet.
+struct CheckRow<Item: Quizzable>: View {
+    let store: QuizStore<Item>
+    let needed: Int
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button("Check") { store.check() }
+                .buttonStyle(.borderedProminent)
+                .disabled(!store.canCheck)
+            if !store.canCheck {
+                Text(needed == 1 ? "Pick an answer to check it"
+                     : store.pending.count < needed ? "Pick \(needed - store.pending.count) more to check"
+                     : "Pick only \(needed) to check")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// "Correct", or "Incorrect. The answer is B, D" in the shown letters.
+struct Verdict: View {
+    let right: Bool
+    let answer: String
+
+    var body: some View {
+        Label {
+            Text(right ? "Correct" : "Incorrect. The answer is \(answer)")
+        } icon: {
+            Image(systemName: right ? "checkmark.circle.fill" : "xmark.circle.fill").foregroundStyle(right ? .green : .red)
+        }
+        .font(.headline)
+    }
+}
+
+/// Try again, and Next unless this is the last question.
+struct CardActions<Item: Quizzable>: View {
+    let store: QuizStore<Item>
+
+    var body: some View {
+        HStack {
+            Button("Try again") { store.tryAgain() }
+                .buttonStyle(.bordered)
+            Spacer()
+            if store.pos < store.run.count - 1 {
+                Button {
+                    store.go(to: store.pos + 1)
+                } label: {
+                    Label("Next", systemImage: "arrow.right").labelStyle(TrailingIconLabelStyle())
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+    }
+}
+
+/// The shown letter for an option position: "A", "B", …
+func optionLetter(_ position: Int) -> String { String(UnicodeScalar(UInt8(65 + position))) }

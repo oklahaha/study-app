@@ -16,8 +16,11 @@ struct RichText: View {
     }
 
     var body: some View {
-        Rich.splitInline(text).reduce(Text(verbatim: "")) { Self.join($0, piece($1)) }
+        let runs = Rich.splitInline(text)
+        runs.reduce(Text(verbatim: "")) { Self.join($0, piece($1)) }
             .font(.system(style))
+            // Images inside Text drop out of its accessibility label, so VoiceOver gets the source.
+            .accessibilityLabel(Text(verbatim: runs.map(\.content).joined()))
     }
 
     /// Typed parameters keep the interpolation on Text's own overload (preview instrumentation can rewrap values).
@@ -37,8 +40,7 @@ struct RichText: View {
                   let cgImage = math.image.cgImage else {
                 return Text(verbatim: run.content).font(.system(style, design: .monospaced))
             }
-            return Text(Image(cgImage, scale: math.image.scale, label: Text(verbatim: run.content)))
-                .baselineOffset(-math.descent)
+            return Text(Image(decorative: cgImage, scale: math.image.scale)).baselineOffset(-math.descent)
         }
     }
 
