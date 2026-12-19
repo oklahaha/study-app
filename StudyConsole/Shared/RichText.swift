@@ -24,7 +24,7 @@ struct RichText: View {
     }
 
     /// Typed parameters keep the interpolation on Text's own overload (preview instrumentation can rewrap values).
-    private static func join(_ a: Text, _ b: Text) -> Text { a + b }
+    private static func join(_ a: Text, _ b: Text) -> Text { Text("\(a)\(b)") }
 
     private func piece(_ run: TextRun) -> Text {
         switch run.kind {

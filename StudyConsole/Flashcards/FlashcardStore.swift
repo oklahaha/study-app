@@ -64,10 +64,14 @@ nonisolated struct FlashcardSave: Codable, Equatable, Sendable {
     var undoNote: String? { undoSnapshot?.note }
     var canUndo: Bool { undoSnapshot != nil }
 
-    /// When the next learning step or review falls due, for the "Done for now" screen.
+    /// When the queue would next hold a card, for the "Done for now" screen: the next learning step or
+    /// review falling due, or tomorrow's midnight when new cards or capped reviews wait for the daily limits.
     var nextDue: Date? {
         let t = now()
-        return deck.compactMap { states[$0.id] }.filter { $0.phase != .new && $0.due > t }.map(\.due).min()
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: t))!
+        let dues = deck.compactMap { states[$0.id] }.filter { $0.phase != .new && $0.due > t }.map(\.due)
+        // shortcut: only the 10 earliest candidates are tried, so zero limits end in nil rather than a long scan.
+        return Set(dues + [tomorrow]).sorted().prefix(10).first { studyCount(at: $0) > 0 }
     }
 
     /// The queue length the flashcard screen would build at `date`, with that day's counts.

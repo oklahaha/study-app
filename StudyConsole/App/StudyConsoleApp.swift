@@ -54,7 +54,8 @@ struct RootView: View {
                         .navigationDestination(for: DSAIRoute.self) { route in
                             switch route {
                             case .quiz: DSAIQuizScreen()
-                            case .flashcards, .notes, .note: Text("Coming in the next task")
+                            case .flashcards: FlashcardsScreen()
+                            case .notes, .note: Text("Coming in the next task")
                             }
                         }
                 }

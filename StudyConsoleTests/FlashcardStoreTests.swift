@@ -119,6 +119,15 @@ struct FlashcardStoreTests {
         #expect(full.counts.due == 24)
     }
 
+    @Test func nextDueIsTomorrowWhenNewCardsWaitForTheLimit() {
+        let s = store()
+        s.setLimits(Limits(newPerDay: 1, reviewPerDay: 200))
+        s.reveal()
+        s.grade(.easy) // the day's one new card, now due in 4 days
+        #expect(s.queue.isEmpty)
+        #expect(s.nextDue == cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: clock.now)))
+    }
+
     @Test func studyCountMatchesQueue() {
         let s = store()
         #expect(s.studyCount(at: clock.now) == s.queue.count)
