@@ -1,0 +1,147 @@
+/* The DSAI revision notes, ported from the web app's app/globals.css ("DSAI revision notes").
+   Colours keep the app's meaning: green and red are verdict colours, so the exam marker is amber
+   and a common-mistake box is rose. Text colours clear 4.5:1 on the page background. */
+
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --text: #1c1c1e;
+  --mist: #6c6c70;
+  --line: #d1d1d6;
+  --panel: #f2f2f7;
+  --link: #0a64c8;
+  --amber: #a85100;
+  --iris: #5a46c8;
+  --rose: #c0174f;
+  --cyan: #00708f;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #000000;
+    --text: #f2f2f7;
+    --mist: #a1a1a6;
+    --line: #3a3a3c;
+    --panel: #1c1c1e;
+    --link: #5eb0ff;
+    --amber: #ffb340;
+    --iris: #a99bff;
+    --rose: #ff6b8e;
+    --cyan: #5ad1f0;
+  }
+}
+
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; padding: 12px 16px 48px; background: var(--bg); }
+
+.notes-prose {
+  font: -apple-system-body; /* follows Dynamic Type */
+  font-family: -apple-system, "PingFang HK", "PingFang TC", system-ui, sans-serif;
+  line-height: 1.8;
+  color: var(--text);
+  overflow-wrap: break-word;
+}
+.notes-prose > :first-child { margin-top: 0; }
+.notes-prose :is(h2, h3, h4) { line-height: 1.3; letter-spacing: -0.01em; scroll-margin-top: 12px; }
+.notes-prose h2 { font-size: 1.45em; font-weight: 600; margin: 2.2em 0 0.6em; }
+.notes-prose h3 { font-size: 1.15em; font-weight: 600; margin: 1.6em 0 0.4em; }
+.notes-prose h4 { font-size: 1.02em; font-weight: 600; margin: 1.3em 0 0.3em; }
+.notes-prose p { margin: 0.9em 0; }
+.notes-prose :is(ul, ol) { margin: 0.8em 0; padding-left: 1.3em; }
+.notes-prose li { margin: 0.3em 0; }
+.notes-prose li::marker { color: var(--mist); }
+.notes-prose :is(b, strong) { font-weight: 600; }
+.notes-prose a { color: var(--link); text-underline-offset: 3px; }
+.notes-prose mark.k { background: none; color: var(--amber); font-weight: 600; }
+
+.notes-prose code {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 0.86em;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 0.05em 0.35em;
+}
+.notes-prose pre {
+  margin: 1.1em 0;
+  padding: 0.8rem 0.9rem;
+  overflow-x: auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  line-height: 1.55;
+}
+.notes-prose pre code { background: none; border: 0; padding: 0; font-size: 0.82em; }
+
+.notes-prose table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin: 1.2em 0;
+  font-size: 0.9em;
+  line-height: 1.6;
+}
+.notes-prose :is(th, td) { border: 1px solid var(--line); padding: 0.5em 0.75em; text-align: left; vertical-align: top; }
+.notes-prose th { background: var(--panel); font-weight: 600; }
+.notes-prose th[scope="row"] { background: none; font-weight: inherit; min-width: 6em; }
+
+/* KaTeX's screen-reader copy would otherwise widen the page on a phone. */
+.katex { position: relative; }
+.notes-prose .formula,
+.notes-prose .katex-display { overflow-x: auto; overflow-y: hidden; }
+.notes-prose .formula { margin: 0.6em 0; }
+
+.notes-prose .meta { color: var(--mist); font-size: 0.82em; }
+.notes-prose .missing { color: var(--mist); font-style: italic; }
+
+.notes-prose .overview {
+  margin: 1.5rem 0;
+  padding: 0.9rem 1rem;
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.notes-prose .overview h3 { margin-top: 0.4rem; }
+.notes-prose .overview h2.overview-title { font-size: 1.15em; margin: 0.4rem 0 0.5rem; }
+
+/* Callouts: a coloured left edge, a faint wash of the same colour, the label in it. */
+.notes-prose .box {
+  --tone: var(--mist);
+  margin: 1.2em 0;
+  padding: 0.8rem 1rem;
+  border-left: 3px solid var(--tone);
+  border-radius: 0 6px 6px 0;
+  background: color-mix(in srgb, var(--tone) 9%, transparent);
+}
+.notes-prose .box > :first-child { margin-top: 0; }
+.notes-prose .box > :last-child { margin-bottom: 0; }
+.notes-prose .box .label { display: block; margin-bottom: 0.25rem; font-weight: 600; color: var(--tone); }
+.notes-prose .box.exam { --tone: var(--amber); }
+.notes-prose .box.tip { --tone: var(--iris); }
+.notes-prose .box.warn { --tone: var(--rose); }
+.notes-prose .box.link { --tone: var(--cyan); }
+
+.notes-prose .tag {
+  display: inline-block;
+  margin-right: 0.4em;
+  padding: 0 0.55em;
+  border-radius: 999px;
+  font-size: 0.72em;
+  font-weight: 600;
+  line-height: 1.6;
+  vertical-align: 0.15em;
+}
+.notes-prose .tag.exam { background: var(--amber); color: var(--bg); }
+.notes-prose .tag.core { background: color-mix(in srgb, var(--link) 14%, transparent); color: var(--link); }
+
+/* Self-test questions. */
+.notes-prose details.q {
+  margin: 0.7rem 0;
+  padding: 0.7rem 1rem;
+  border-radius: 6px;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.notes-prose details.q summary { cursor: pointer; font-weight: 600; }
+.notes-prose details.q[open] summary { margin-bottom: 0.5rem; color: var(--link); }

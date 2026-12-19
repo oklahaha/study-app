@@ -55,7 +55,8 @@ struct RootView: View {
                             switch route {
                             case .quiz: DSAIQuizScreen()
                             case .flashcards: FlashcardsScreen()
-                            case .notes, .note: Text("Coming in the next task")
+                            case .notes: NotesScreen(slug: nil)
+                            case .note(let slug): NotesScreen(slug: slug)
                             }
                         }
                 }
