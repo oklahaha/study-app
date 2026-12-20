@@ -3,6 +3,7 @@ import SwiftUI
 /// The DSAI tab: flashcards, the quiz and the revision notes.
 struct DSAIView: View {
     @Environment(Library.self) private var library
+    @State private var showSearch = false
 
     var body: some View {
         List {
@@ -17,6 +18,12 @@ struct DSAIView: View {
             }
         }
         .navigationTitle("DSAI")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Search", systemImage: "magnifyingglass") { showSearch = true }
+            }
+        }
+        .sheet(isPresented: $showSearch) { SearchView() }
     }
 
     private func row(_ title: String, systemImage: String, detail: String) -> some View {

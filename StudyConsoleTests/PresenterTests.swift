@@ -39,6 +39,20 @@ struct PresenterTests {
         #expect(Presenter.remapExplanation("A model is best. option a stays.", ["A": "C"]) == "A model is best. option a stays.")
     }
 
+    @Test func remapsChineseAndWhyNotReferencesWithoutCorruptingWords() {
+        let map = ["A": "B", "B": "D", "C": "A", "D": "C", "E": "E", "F": "F"]
+        #expect(Presenter.remapExplanation("選項（A 和 C）以及選項 C 和 D 都不對。", map)
+                == "選項（B 和 A）以及選項 A 和 C 都不對。")
+        #expect(Presenter.remapExplanation("不需要像選項 A、B、C 或 D 那樣。", map)
+                == "不需要像選項 B、D、A 或 C 那樣。")
+        #expect(Presenter.remapExplanation("為什麼選擇 B？如果選 AutoML 或選 Export 就不行。", map)
+                == "為什麼選擇 D？如果選 AutoML 或選 Export 就不行。")
+        #expect(Presenter.remapExplanation("Why not A: slow. Why not B and D: costly.", map)
+                == "Why not B: slow. Why not D and C: costly.")
+        #expect(Presenter.remapExplanation("Option A AND B are both right.", map)
+                == "Option B AND D are both right.", "uppercase AND must not be corrupted")
+    }
+
     @Test func labelMapsAreInverse() {
         let s = Presenter.shuffle(labels: abcd, key: 12345)
         for label in abcd {

@@ -1,24 +1,37 @@
 import SwiftUI
 
-/// The chrome both quizzes share: position and score, Previous / Next, and the toolbar
-/// (Wrong only, filter, map, jump, reset). The card and the filter are the caller's.
+/// The chrome both quizzes share: position and score, active filter pills, Previous / Check / Next,
+/// bookmarks, map, jump (position or exam ID), and filters. The card and filter sheet are the caller's.
 struct QuizView<Item: Quizzable, Card: View, Filter: View>: View {
     let store: QuizStore<Item>
     let title: String
+    let bookmarkKind: BookmarkKind?
+    let supportsNeedsReviewFilter: Bool
+    let supportsExamIDJump: Bool
+    let filterDescription: String?
     let filter: () -> Filter
     let card: (Item) -> Card
 
+    @Environment(AppStore.self) private var app
     @State private var showFilter = false
     @State private var showMap = false
     @State private var showJump = false
     @State private var showReset = false
     @State private var jumpText = ""
+    @State private var jumpError: String?
     @State private var opened = false
 
-    init(store: QuizStore<Item>, title: String, @ViewBuilder filter: @escaping () -> Filter,
+    init(store: QuizStore<Item>, title: String, bookmarkKind: BookmarkKind? = nil,
+         supportsNeedsReviewFilter: Bool = false, supportsExamIDJump: Bool = false,
+         filterDescription: String? = nil,
+         @ViewBuilder filter: @escaping () -> Filter,
          @ViewBuilder card: @escaping (Item) -> Card) {
         self.store = store
         self.title = title
+        self.bookmarkKind = bookmarkKind
+        self.supportsNeedsReviewFilter = supportsNeedsReviewFilter
+        self.supportsExamIDJump = supportsExamIDJump
+        self.filterDescription = filterDescription
         self.filter = filter
         self.card = card
     }
@@ -29,21 +42,29 @@ struct QuizView<Item: Quizzable, Card: View, Filter: View>: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         header
+                        activeChips
                         card(item)
                     }
                     .padding()
                 }
-                .id("\(item.key)|\(store.wrongOnly)") // each question, and each rebuilt run, starts at the top
+                .id("\(item.key)|\(store.runRevision)") // each question and each rebuilt run starts at the top
                 .safeAreaInset(edge: .bottom) { navigation }
             } else if store.wrongOnly {
-                ContentUnavailableView {
-                    Label("No wrong answers here", systemImage: "checkmark.circle")
-                } description: {
-                    Text("No question in this filter has a wrong answer.")
-                } actions: {
-                    Button("Show all questions") { store.setWrongOnly(false) }
-                        .buttonStyle(.borderedProminent)
-                }
+                emptySliceView(title: "No wrong answers here",
+                               description: "No question in this filter has a wrong answer.",
+                               button: "Show all questions") { store.setWrongOnly(false) }
+            } else if store.unansweredOnly {
+                emptySliceView(title: "All answered",
+                               description: "Every question in this filter has been answered.",
+                               button: "Show all questions") { store.setUnansweredOnly(false) }
+            } else if store.bookmarkedOnly {
+                emptySliceView(title: "No bookmarked questions",
+                               description: "Bookmark questions with the toolbar button to study them together.",
+                               button: "Show all questions") { store.setBookmarkedOnly(false) }
+            } else if store.excludeNeedsReview {
+                emptySliceView(title: "No questions left",
+                               description: "Every question in this filter is marked needs review.",
+                               button: "Include needs review") { store.setExcludeNeedsReview(false) }
             } else {
                 ContentUnavailableView("No questions", systemImage: "questionmark.circle",
                                        description: Text("This file has no usable questions."))
@@ -53,7 +74,7 @@ struct QuizView<Item: Quizzable, Card: View, Filter: View>: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar) // the Previous / Check / Next bar takes the bottom edge
         .onAppear {
-            // Only a fresh visit rebuilds Wrong only; coming back from another tab or a sheet keeps the run.
+            // Only a fresh visit rebuilds snapshot filters; coming back from another tab or a sheet keeps the run.
             if !opened {
                 opened = true
                 store.reopen()
@@ -61,13 +82,41 @@ struct QuizView<Item: Quizzable, Card: View, Filter: View>: View {
         }
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
+                if let bookmarkKind, let key = store.current?.key {
+                    let saved = app.isBookmarked(bookmarkKind, key: key)
+                    Button(saved ? "Remove bookmark" : "Bookmark",
+                           systemImage: saved ? "bookmark.fill" : "bookmark") {
+                        app.toggleBookmark(bookmarkKind, key: key)
+                        Haptics.select()
+                    }
+                }
+                Button("Filter", systemImage: store.hasActiveSlice ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") {
+                    showFilter = true
+                }
                 Button("Map", systemImage: "square.grid.3x3") { showMap = true }
                     .disabled(store.run.isEmpty)
                 Menu("More", systemImage: "ellipsis") {
                     Toggle(isOn: Binding(get: { store.wrongOnly }, set: { store.setWrongOnly($0) })) {
                         Label("Wrong only (\(store.wrongCount))", systemImage: "xmark.circle")
                     }
-                    Button("Filter", systemImage: "line.3.horizontal.decrease") { showFilter = true }
+                    Toggle(isOn: Binding(get: { store.unansweredOnly }, set: { store.setUnansweredOnly($0) })) {
+                        Label("Unanswered only (\(store.unansweredCount))", systemImage: "circle.dashed")
+                    }
+                    if bookmarkKind != nil {
+                        Toggle(isOn: Binding(get: { store.bookmarkedOnly }, set: { store.setBookmarkedOnly($0) })) {
+                            Label("Bookmarked only (\(store.bookmarkedCount))", systemImage: "bookmark")
+                        }
+                    }
+                    if supportsNeedsReviewFilter {
+                        Toggle(isOn: Binding(get: { store.excludeNeedsReview }, set: { store.setExcludeNeedsReview($0) })) {
+                            Label("Hide needs review", systemImage: "exclamationmark.triangle")
+                        }
+                    }
+                    Divider()
+                    Button("Next unanswered", systemImage: "forward.end") {
+                        store.goToNextUnanswered()
+                    }
+                    .disabled(store.run.isEmpty || store.unansweredCount == 0)
                     Button("Jump to question", systemImage: "arrow.right.to.line") {
                         jumpText = ""
                         showJump = true
@@ -90,16 +139,34 @@ struct QuizView<Item: Quizzable, Card: View, Filter: View>: View {
         }
         .sheet(isPresented: $showMap) { MapView(store: store) }
         .alert("Jump to question", isPresented: $showJump) {
-            TextField("1–\(store.run.count)", text: $jumpText)
-                .keyboardType(.numberPad)
-            Button("Go") {
-                if let n = Int(jumpText), (1...store.run.count).contains(n) { store.go(to: n - 1) }
-            }
+            TextField(supportsExamIDJump ? "1–\(store.run.count) or #ID" : "1–\(store.run.count)", text: $jumpText)
+                .keyboardType(supportsExamIDJump ? .numbersAndPunctuation : .numberPad)
+            Button("Go") { performJump() }
             Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(supportsExamIDJump
+                 ? "Enter a position (1–\(store.run.count)) or prefix an exam ID with # (e.g. #237)."
+                 : "Enter a position from 1 to \(store.run.count).")
+        }
+        .alert("Couldn't jump", isPresented: Binding(get: { jumpError != nil }, set: { if !$0 { jumpError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(jumpError ?? "")
         }
         .confirmationDialog("Reset all progress and answers, and reshuffle?", isPresented: $showReset,
                             titleVisibility: .visible) {
             Button("Reset", role: .destructive) { store.reset() }
+        }
+    }
+
+    private func emptySliceView(title: String, description: String, button: String, action: @escaping () -> Void) -> some View {
+        ContentUnavailableView {
+            Label(title, systemImage: "checkmark.circle")
+        } description: {
+            Text(description)
+        } actions: {
+            Button(button, action: action)
+                .buttonStyle(.borderedProminent)
         }
     }
 
@@ -114,6 +181,54 @@ struct QuizView<Item: Quizzable, Card: View, Filter: View>: View {
                 .foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var activeChips: some View {
+        if store.hasActiveSlice {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    if store.wrongOnly {
+                        FilterChip("Wrong only") { store.setWrongOnly(false) }
+                    }
+                    if store.unansweredOnly {
+                        FilterChip("Unanswered only") { store.setUnansweredOnly(false) }
+                    }
+                    if store.bookmarkedOnly {
+                        FilterChip("Bookmarked") { store.setBookmarkedOnly(false) }
+                    }
+                    if store.excludeNeedsReview {
+                        FilterChip("Hiding needs review") { store.setExcludeNeedsReview(false) }
+                    }
+                    if let filterDescription, !store.filter.isEmpty {
+                        FilterChip(filterDescription) { store.setFilter(QuizFilter()) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func performJump() {
+        let raw = jumpText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return }
+
+        if supportsExamIDJump && raw.hasPrefix("#") {
+            let id = String(raw.dropFirst()).trimmingCharacters(in: .whitespaces)
+            if !store.open(key: id) {
+                jumpError = "No usable question with ID \(id) in this bank."
+            }
+            return
+        }
+
+        if let n = Int(raw), (1...store.run.count).contains(n) {
+            store.go(to: n - 1)
+        } else if supportsExamIDJump, store.open(key: raw) {
+            return
+        } else {
+            jumpError = supportsExamIDJump
+                ? "Enter a number from 1 to \(store.run.count), or #ID for a question number."
+                : "Enter a number from 1 to \(store.run.count)."
+        }
     }
 
     /// Previous / Check / Next, with Previous and Next shrinking to their icons when the words don't fit.
@@ -134,12 +249,18 @@ struct QuizView<Item: Quizzable, Card: View, Filter: View>: View {
             Button { store.go(to: store.pos - 1) } label: {
                 NavLabel(title: "Previous", systemImage: "chevron.backward", iconOnly: iconOnly)
             }
-                .disabled(store.pos == 0)
+            .disabled(store.pos == 0)
             Spacer()
             if store.current != nil && !store.isRevealed {
-                Button("Check") { store.check() }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!store.canCheck)
+                Button("Check") {
+                    let key = store.current?.key
+                    store.check()
+                    if let key {
+                        Haptics.verdict(correct: store.outcome(for: key) == .right)
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!store.canCheck)
                 Spacer()
             }
             let next = Button { store.go(to: store.pos + 1) } label: {
@@ -149,6 +270,34 @@ struct QuizView<Item: Quizzable, Card: View, Filter: View>: View {
             // Once checked, Next is the main action.
             if store.isRevealed { next.buttonStyle(.borderedProminent) } else { next }
         }
+    }
+}
+
+/// Compact dismissible badge showing an active filter or mode.
+struct FilterChip: View {
+    let title: String
+    let onClear: () -> Void
+
+    init(_ title: String, onClear: @escaping () -> Void) {
+        self.title = title
+        self.onClear = onClear
+    }
+
+    var body: some View {
+        Button(action: onClear) {
+            HStack(spacing: 4) {
+                Text(title)
+                Image(systemName: "xmark.circle.fill")
+                    .font(.caption2)
+            }
+            .font(.footnote.weight(.medium))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Color(.accent).opacity(0.14), in: .capsule)
+            .foregroundStyle(Color(.accent))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Clear \(title) filter")
     }
 }
 

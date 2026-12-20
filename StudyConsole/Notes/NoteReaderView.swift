@@ -1,13 +1,24 @@
 import SwiftUI
 import WebKit
 
-/// One lecture in a web view with the bundled KaTeX. Links to other lectures open them in the app,
-/// web links open in Safari, and nothing else navigates.
+/// One lecture in a web view with the bundled KaTeX, Find in page, persisted scroll position,
+/// text size controls, bookmarks, and cross-links to Flashcards / DSAI Quiz.
 struct NoteReaderView: View {
     let note: Note
     let notes: [Note]
     private let app: AppStore
+
+    @Environment(Library.self) private var library
     @State private var page: WebPage
+    @State private var showFind = false
+    @State private var allowScrollSaving = false
+
+    private static let fontScales: [(label: String, value: Double)] = [
+        ("Smaller (85%)", 0.85),
+        ("Default (100%)", 1.0),
+        ("Large (115%)", 1.15),
+        ("Extra large (130%)", 1.3),
+    ]
 
     init(note: Note, notes: [Note], app: AppStore) {
         self.note = note
@@ -21,38 +32,124 @@ struct NoteReaderView: View {
     }
 
     private var siblings: [Note] { notes.filter { $0.course == note.course } }
+    private var prevNote: Note? { neighbour(-1) }
+    private var nextNote: Note? { neighbour(1) }
 
     var body: some View {
+        let isBookmarked = app.isBookmarked(.notes, key: note.slug)
         WebView(page)
+            .webViewContentBackground(.hidden)
+            .background(Color(.systemBackground))
+            .findNavigator(isPresented: $showFind)
+            .webViewOnScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y }) { _, y in
+                if allowScrollSaving && y >= 0 {
+                    app.saveNoteScroll(note.slug, offset: Double(y))
+                }
+            }
             .navigationTitle(note.title)
             .navigationSubtitle(note.unitLabel)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .tabBar) // else the tab bar covers the lecture bar
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button(isBookmarked ? "Remove bookmark" : "Bookmark",
+                           systemImage: isBookmarked ? "bookmark.fill" : "bookmark") {
+                        app.toggleBookmark(.notes, key: note.slug)
+                        Haptics.select()
+                    }
                     Menu("Contents", systemImage: "list.bullet") {
                         ForEach(note.headings, id: \.id) { heading in
-                            Button(heading.text) {
+                            Button(DSAILink.plainHeading(heading.text)) {
                                 Task {
-                                    _ = try? await page.callJavaScript("document.getElementById(id)?.scrollIntoView()",
-                                                                       arguments: ["id": heading.id])
+                                    _ = try? await page.callJavaScript(
+                                        "document.getElementById(id)?.scrollIntoView({behavior: 'smooth', block: 'start'})",
+                                        arguments: ["id": heading.id])
                                 }
                             }
                         }
                     }
                     .disabled(note.headings.isEmpty)
+                    Menu("More", systemImage: "ellipsis") {
+                        Button("Find in lecture", systemImage: "magnifyingglass") {
+                            showFind = true
+                        }
+                        Menu("Practice this lecture", systemImage: "bolt") {
+                            Button("Flashcards", systemImage: "rectangle.stack") {
+                                library.practiceFlashcards(for: note)
+                            }
+                            Button("DSAI Quiz", systemImage: "checklist") {
+                                library.practiceQuiz(for: note)
+                            }
+                        }
+                        Menu("Text size", systemImage: "textformat.size") {
+                            ForEach(Self.fontScales, id: \.value) { option in
+                                Button {
+                                    app.setNoteFontScale(option.value)
+                                } label: {
+                                    if abs(app.settings.noteFontScale - option.value) < 0.01 {
+                                        Label(option.label, systemImage: "checkmark")
+                                    } else {
+                                        Text(option.label)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 ToolbarItemGroup(placement: .bottomBar) {
-                    Button("Previous lecture", systemImage: "chevron.backward") { open(offset: -1) }
-                        .disabled(neighbour(-1) == nil)
+                    Button { open(offset: -1) } label: {
+                        Label(prevNote?.unitLabel ?? "Previous", systemImage: "chevron.backward")
+                            .labelStyle(.titleAndIcon)
+                            .lineLimit(1)
+                    }
+                    .disabled(prevNote == nil)
                     Spacer()
-                    Button("Next lecture", systemImage: "chevron.forward") { open(offset: 1) }
-                        .disabled(neighbour(1) == nil)
+                    Button { open(offset: 1) } label: {
+                        NavLabel(title: nextNote?.unitLabel ?? "Next", systemImage: "chevron.forward", trailingIcon: true)
+                            .lineLimit(1)
+                    }
+                    .disabled(nextNote == nil)
                 }
             }
+            .onDisappear { app.flushReadingPosition() }
             .task(id: note.slug) {
-                page.load(html: NotesPage.html(for: note), baseURL: NotesPage.baseURL)
+                app.flushReadingPosition() // the note just left, when Previous / Next switch in place
+                allowScrollSaving = false
+                app.recordNoteOpened(note.slug)
+                let html = NotesPage.html(for: note, theme: app.settings.colorScheme, fontScale: app.settings.noteFontScale)
+                do {
+                    for try await event in page.load(html: html, baseURL: NotesPage.baseURL) {
+                        if case .finished = event {
+                            let savedY = app.noteScrollOffset(for: note.slug)
+                            if savedY > 0 {
+                                _ = try? await page.callJavaScript("window.scrollTo(0, y)", arguments: ["y": savedY])
+                            }
+                            allowScrollSaving = true
+                        }
+                    }
+                } catch {
+                    allowScrollSaving = true
+                }
             }
+            .onChange(of: app.settings.colorScheme) { _, scheme in
+                Task { await applyAppearance(scheme) }
+            }
+            .onChange(of: app.settings.noteFontScale) { _, scale in
+                Task {
+                    _ = try? await page.callJavaScript(
+                        "document.documentElement.style.setProperty('--note-scale', String(scale))",
+                        arguments: ["scale": scale])
+                }
+            }
+    }
+
+    private func applyAppearance(_ scheme: ColorScheme?) async {
+        let js: String = switch scheme {
+        case .light: "document.documentElement.dataset.theme = 'light'"
+        case .dark: "document.documentElement.dataset.theme = 'dark'"
+        default: "delete document.documentElement.dataset.theme"
+        }
+        _ = try? await page.callJavaScript(js)
     }
 
     private func neighbour(_ offset: Int) -> Note? {

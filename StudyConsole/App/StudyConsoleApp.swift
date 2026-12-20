@@ -4,19 +4,37 @@ import UserNotifications
 @main
 struct StudyConsoleApp: App {
     @UIApplicationDelegateAdaptor private var delegate: AppDelegate
+    @State private var retried = false
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environment(delegate.app)
-                .environment(delegate.library)
+            if (delegate.recovered || retried) && !delegate.library.restoreInterrupted {
+                RootView()
+                    .environment(delegate.app)
+                    .environment(delegate.library)
+            } else {
+                // No store is made, so nothing is saved, until the interrupted restore is undone.
+                ContentUnavailableView {
+                    Label("Restore interrupted", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text("A restore was cut short and your earlier progress couldn't be put back yet. Nothing has been changed since.")
+                } actions: {
+                    Button("Try again") {
+                        retried = delegate.retryRecovery()
+                        if retried { delegate.library.restoreInterrupted = false }
+                    }
+                        .buttonStyle(.borderedProminent)
+                }
+            }
         }
     }
 }
 
 /// Owns the app's state, so a tapped notification can reach it even when it launches the app.
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
-    let app = AppStore(save: SaveFile(name: "app"))
+    /// Runs before any save loads; while false, `app` and `library` must not be touched.
+    private(set) var recovered = RestoreJournal.recover()
+    lazy var app = AppStore(save: SaveFile(name: "app"))
     lazy var library = Library(app: app)
 
     func application(_ application: UIApplication,
@@ -27,7 +45,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     /// A tapped reminder opens Today.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        guard recovered else { return }
         app.selectedTab = .today
+    }
+
+    func retryRecovery() -> Bool {
+        recovered = RestoreJournal.recover()
+        return recovered
     }
 }
 
@@ -68,7 +92,10 @@ struct RootView: View {
             await library.loadNotes()
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { library.rescheduleReminders() }
+            if phase == .background {
+                library.rescheduleReminders()
+                app.flushReadingPosition()
+            }
         }
     }
 }

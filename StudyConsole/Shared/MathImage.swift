@@ -20,8 +20,11 @@ struct RenderedMath {
     }()
 
     /// nil when SwiftMath can't parse the formula; the caller then shows its source.
-    static func render(_ tex: String, fontSize: CGFloat, color: UIColor) -> RenderedMath? {
-        let key = "\(fontSize)|\(color)|\(tex)" as NSString
+    /// When rendered with `.black` and displayed with `.renderingMode(.template)`, SwiftUI tints the
+    /// formula with whatever `.foregroundStyle` is active (including `.secondary` and Light/Dark).
+    static func render(_ tex: String, fontSize: CGFloat, color: UIColor = .black, scale: CGFloat = 0) -> RenderedMath? {
+        let colorKey = color === UIColor.black ? "tpl" : "\(color)"
+        let key = "\(fontSize)|\(scale)|\(colorKey)|\(tex)" as NSString
         if let hit = cache.object(forKey: key) { return hit.value }
 
         let label = MTMathUILabel()
@@ -42,7 +45,10 @@ struct RenderedMath {
         guard let display = label.displayList else { return nil }
         let baseline = (size.height - max(display.ascent + display.descent, fontSize / 2)) / 2 + display.descent
 
-        let image = UIGraphicsImageRenderer(size: size).image { context in
+        let format = UIGraphicsImageRendererFormat.default()
+        format.opaque = false
+        if scale > 0 { format.scale = scale }
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
             let cg = context.cgContext
             cg.translateBy(x: 0, y: size.height) // SwiftMath draws with y pointing up
             cg.scaleBy(x: 1, y: -1)

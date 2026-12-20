@@ -1,0 +1,9 @@
+{
+  "id" : "9d68e23c-44b6-4934-a6c7-bb64b2d27a70",
+  "targets" : [
+    {
+      "id" : "ec569a4d-79e6-4d02-b129-03c961cb29ff",
+      "name" : "StudyConsole"
+    }
+  ]
+}

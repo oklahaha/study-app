@@ -5,6 +5,7 @@ nonisolated enum Outcome: Sendable { case unanswered, right, wrong }
 nonisolated struct QuizFilter: Codable, Equatable, Sendable {
     var sections: [Int] = [] // exam quizzes; empty = all
     var deck = DeckFilter() // DSAI quiz
+    var isEmpty: Bool { sections.isEmpty && deck.isEmpty }
 }
 
 /// A quiz's saved state. Everything is keyed by item key, never by position, and answers are in the
@@ -17,6 +18,38 @@ nonisolated struct QuizSave: Codable, Equatable, Sendable {
     var optSeed: UInt32 = 0
     var filter = QuizFilter()
     var wrongOnly = false
+    var unansweredOnly = false
+    var bookmarkedOnly = false
+    var excludeNeedsReview = false
+
+    init(version: Int = 1, order: [String] = [], currentKey: String? = nil, answers: [String: [String]] = [:],
+         optSeed: UInt32 = 0, filter: QuizFilter = QuizFilter(), wrongOnly: Bool = false,
+         unansweredOnly: Bool = false, bookmarkedOnly: Bool = false, excludeNeedsReview: Bool = false) {
+        self.version = version
+        self.order = order
+        self.currentKey = currentKey
+        self.answers = answers
+        self.optSeed = optSeed
+        self.filter = filter
+        self.wrongOnly = wrongOnly
+        self.unansweredOnly = unansweredOnly
+        self.bookmarkedOnly = bookmarkedOnly
+        self.excludeNeedsReview = excludeNeedsReview
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        order = try c.decodeIfPresent([String].self, forKey: .order) ?? []
+        currentKey = try c.decodeIfPresent(String.self, forKey: .currentKey)
+        answers = try c.decodeIfPresent([String: [String]].self, forKey: .answers) ?? [:]
+        optSeed = try c.decodeIfPresent(UInt32.self, forKey: .optSeed) ?? 0
+        filter = try c.decodeIfPresent(QuizFilter.self, forKey: .filter) ?? QuizFilter()
+        wrongOnly = try c.decodeIfPresent(Bool.self, forKey: .wrongOnly) ?? false
+        unansweredOnly = try c.decodeIfPresent(Bool.self, forKey: .unansweredOnly) ?? false
+        bookmarkedOnly = try c.decodeIfPresent(Bool.self, forKey: .bookmarkedOnly) ?? false
+        excludeNeedsReview = try c.decodeIfPresent(Bool.self, forKey: .excludeNeedsReview) ?? false
+    }
 }
 
 /// The pure rules behind a quiz run.
@@ -53,7 +86,21 @@ nonisolated enum QuizRun {
 
     /// The run: the order, narrowed by the filter's cut (nil = everything) and, in Wrong only, to wrong answers.
     static func keys(order: [String], cut: Set<String>?, wrongOnly: Bool, outcome: (String) -> Outcome) -> [String] {
-        order.filter { (cut?.contains($0) ?? true) && (!wrongOnly || outcome($0) == .wrong) }
+        keys(order: order, cut: cut, wrongOnly: wrongOnly, unansweredOnly: false, bookmarkedOnly: false,
+             isBookmarked: { _ in false }, excludedKeys: [], outcome: outcome)
+    }
+
+    static func keys(order: [String], cut: Set<String>?, wrongOnly: Bool, unansweredOnly: Bool,
+                     bookmarkedOnly: Bool, isBookmarked: (String) -> Bool, excludedKeys: Set<String>,
+                     outcome: (String) -> Outcome) -> [String] {
+        order.filter { key in
+            if let cut, !cut.contains(key) { return false }
+            if excludedKeys.contains(key) { return false }
+            if bookmarkedOnly && !isBookmarked(key) { return false }
+            if wrongOnly && outcome(key) != .wrong { return false }
+            if unansweredOnly && outcome(key) != .unanswered { return false }
+            return true
+        }
     }
 
     static func tally(_ keys: [String], outcome: (String) -> Outcome) -> (answered: Int, right: Int, wrong: Int) {

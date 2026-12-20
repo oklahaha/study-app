@@ -31,30 +31,58 @@ nonisolated enum Presenter {
         Hash.fnv1a(id) ^ seed
     }
 
-    /// "option B" and its lists, as on the web, plus the forms some PMLE explanations use instead: "(D)",
-    /// "(B, C)" and "B (Vertex AI)". A bracket straight after a letter or digit is maths, as in P(A).
+    /// Matches English and Traditional Chinese option references so shuffled letters stay consistent:
+    /// - "Option B", "options A and C", "Option A AND B"
+    /// - "Why not A:", "Why not B and D:"
+    /// - "(D)", "(B, C)" and "B (Vertex AI)" (ignoring maths like P(A) and lowercase)
+    /// - "選項 A", "選項 C 和 D", "選項 A、B", "選項 A 或 B", "選項（A 和 C）"
+    /// - "（A 和 C）", "為什麼選擇 B？"
     private static let optionRef: NSRegularExpression = {
-        let letters = #"[A-E](?:\s*(?:,|and|&|or|/)\s*[A-E])*"#
-        return try! NSRegularExpression(
-            pattern: #"\boptions?\s+("# + letters + #")|(?<![A-Za-z0-9])\(("# + letters + #")\)"#
-                + #"|(?<![A-Za-z0-9])("# + letters + #")(?= \()"#,
-            options: [.caseInsensitive])
+        let enLetters = #"[A-F](?:\s*(?:,|&|/|(?i:and|or))\s*[A-F])*"#
+        let zhLetters = #"[A-F](?:\s*(?:[、,，/&]|和|及|與|或|(?i:and|or))\s*[A-F])*"#
+        let patterns = [
+            #"\b(?i:options?)\s+("# + enLetters + #")(?![A-Za-z0-9])"#,
+            #"\b(?i:why\s+not)\s+("# + enLetters + #")(?=\s*[:：,\.\?？]|$)"#,
+            #"(?<![A-Za-z0-9])\(("# + enLetters + #")\)"#,
+            #"(?<![A-Za-z0-9])("# + enLetters + #")(?= \()"#,
+            #"選項\s*("# + zhLetters + #")(?![A-Za-z0-9])"#,
+            #"(?:選擇|不選|答案[為是]?)\s*("# + zhLetters + #")(?![A-Za-z0-9])"#,
+            #"（("# + zhLetters + #")）"#,
+        ]
+        return try! NSRegularExpression(pattern: patterns.joined(separator: "|"))
     }()
 
-    /// Remaps "Option B", "options A and C", "A/B", "(B, C)" and "B (…)" to the shown letters in one pass, so
-    /// A↔C swaps can't collide. Other bare capitals ("A model…") and lowercase letters are left alone.
+    /// Matches standalone uppercase option letters inside a captured reference list, so words like "AND"
+    /// or lowercase "and" are never corrupted.
+    private static let standaloneLetter = try! NSRegularExpression(pattern: #"(?<![A-Za-z])[A-F](?![A-Za-z])"#)
+
+    /// Remaps cited option letters to the shown letters in one pass, so A↔C swaps can't collide.
+    /// Other bare capitals ("A model…") and lowercase letters are left alone.
     static func remapExplanation(_ text: String, _ origToDisplay: [String: String]) -> String {
         let ns = text as NSString
         var out = ""
         var last = 0
         for match in optionRef.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
-            let letters = (1...3).map(match.range(at:)).first { $0.location != NSNotFound }!
-            out += ns.substring(with: NSRange(location: last, length: letters.location - last))
-            for c in ns.substring(with: letters) {
-                let s = String(c)
-                out += "ABCDE".contains(c) ? origToDisplay[s] ?? s : s
-            }
-            last = letters.location + letters.length
+            let groupRange = (1..<match.numberOfRanges)
+                .map(match.range(at:))
+                .first { $0.location != NSNotFound }!
+            out += ns.substring(with: NSRange(location: last, length: groupRange.location - last))
+            let slice = ns.substring(with: groupRange)
+            out += remapLetters(in: slice, origToDisplay)
+            last = groupRange.location + groupRange.length
+        }
+        return out + ns.substring(from: last)
+    }
+
+    private static func remapLetters(in slice: String, _ origToDisplay: [String: String]) -> String {
+        let ns = slice as NSString
+        var out = ""
+        var last = 0
+        for match in standaloneLetter.matches(in: slice, range: NSRange(location: 0, length: ns.length)) {
+            out += ns.substring(with: NSRange(location: last, length: match.range.location - last))
+            let letter = ns.substring(with: match.range)
+            out += origToDisplay[letter] ?? letter
+            last = match.range.location + match.range.length
         }
         return out + ns.substring(from: last)
     }

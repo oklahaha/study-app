@@ -130,4 +130,27 @@ nonisolated enum Deck {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return label.isEmpty ? unit : label
     }
+
+    /// Short human-readable summary of a non-empty deck filter, for filter chips.
+    static func describe(_ f: DeckFilter, unitLabels: [String: String] = [:]) -> String? {
+        guard !f.isEmpty else { return nil }
+        if f.courses.count == 1 && f.units.isEmpty {
+            return f.courses[0]
+        }
+        if f.courses.isEmpty && f.units.count == 1 {
+            let key = f.units[0]
+            let course = courseOf(key)
+            if let label = unitLabels[key] { return "\(course) · \(label)" }
+            let unit = key.range(of: "::").map { String(key[$0.upperBound...]) } ?? key
+            return "\(course) · \(unit.replacingOccurrences(of: "_", with: " "))"
+        }
+        var parts: [String] = []
+        if !f.courses.isEmpty {
+            parts.append(f.courses.count == 1 ? f.courses[0] : "\(f.courses.count) courses")
+        }
+        if !f.units.isEmpty {
+            parts.append(f.units.count == 1 ? "1 unit" : "\(f.units.count) units")
+        }
+        return parts.joined(separator: " · ")
+    }
 }

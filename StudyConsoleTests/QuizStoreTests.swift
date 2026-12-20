@@ -206,6 +206,65 @@ struct QuizStoreTests {
         #expect(Set(s.run) == ["1", "2"])
         #expect(store().bankTally.answered == 0, "the reset is saved")
     }
+
+    @Test func unansweredBookmarkedAndNextUnanswered() {
+        var bookmarks: Set<String> = ["2", "4"]
+        let s = QuizStore(items: items(5), save: file,
+                          cut: { $0.sections.isEmpty ? nil : Set($0.sections.map(String.init)) },
+                          isBookmarked: { bookmarks.contains($0) },
+                          needsReview: { $0.id == "3" })
+        answer(s, "1", ["A"])
+        answer(s, "2", ["B"])
+        #expect(s.unansweredCount == 3)
+        #expect(s.bookmarkedCount == 2)
+
+        s.setUnansweredOnly(true)
+        #expect(Set(s.run) == ["3", "4", "5"])
+        #expect(!s.wrongOnly)
+
+        s.setWrongOnly(true)
+        #expect(!s.unansweredOnly, "Wrong only and Unanswered only are mutually exclusive")
+        #expect(s.run == ["2"])
+
+        s.setWrongOnly(false)
+        s.setBookmarkedOnly(true)
+        #expect(Set(s.run) == ["2", "4"])
+
+        // Opening a key hidden by the current filter clears filters and jumps straight to it.
+        #expect(s.open(key: "3"))
+        #expect(s.current?.key == "3")
+        #expect(!s.bookmarkedOnly)
+
+        // A question answered in Unanswered only is still in that run until it's rebuilt; opening it
+        // from search must not leave it where the quiz screen's reopen() drops it.
+        s.setUnansweredOnly(true)
+        answer(s, "4", ["A"])
+        #expect(s.open(key: "4"))
+        s.reopen()
+        #expect(s.current?.key == "4")
+        #expect(!s.unansweredOnly)
+
+        s.setExcludeNeedsReview(true)
+        #expect(!s.run.contains("3"))
+
+        // Next unanswered finds an unanswered question in the run.
+        s.setExcludeNeedsReview(false)
+        open(s, "1")
+        #expect(s.goToNextUnanswered())
+        #expect(s.outcome(for: s.current!.key) == .unanswered)
+
+        bookmarks.remove("4")
+        #expect(s.bookmarkedCount == 1)
+    }
+
+    @Test func legacyQuizSaveDecodesWithoutNewFields() throws {
+        let legacyJSON = #"{"version":1,"order":["1","2"],"currentKey":"2","answers":{"1":["A"]},"optSeed":42,"filter":{"sections":[],"deck":{"courses":[],"units":[]}},"wrongOnly":false}"#
+        let decoded = try JSONDecoder().decode(QuizSave.self, from: Data(legacyJSON.utf8))
+        #expect(decoded.currentKey == "2")
+        #expect(!decoded.unansweredOnly)
+        #expect(!decoded.bookmarkedOnly)
+        #expect(!decoded.excludeNeedsReview)
+    }
 }
 
 @MainActor

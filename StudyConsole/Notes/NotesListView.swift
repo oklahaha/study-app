@@ -1,13 +1,32 @@
 import SwiftUI
 
-/// The revision notes, one section per course in the data's order.
+/// The revision notes, searchable, with a Bookmarks section and read/bookmark indicators.
 struct NotesListView: View {
     let notes: [Note]
+    @Environment(AppStore.self) private var app
+    @State private var query = ""
+
+    private var filtered: [Note] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return notes }
+        return notes.filter { note in
+            note.title.localizedCaseInsensitiveContains(q)
+                || note.unitLabel.localizedCaseInsensitiveContains(q)
+                || note.course.localizedCaseInsensitiveContains(q)
+                || note.courseTitle.localizedCaseInsensitiveContains(q)
+                || note.headings.contains { $0.text.localizedCaseInsensitiveContains(q) }
+        }
+    }
+
+    private var bookmarkedNotes: [Note] {
+        let saved = app.bookmarkKeys(for: .notes)
+        return filtered.filter { saved.contains($0.slug) }
+    }
 
     private var courses: [(course: String, title: String, notes: [Note])] {
         var order: [String] = []
         var byCourse: [String: [Note]] = [:]
-        for note in notes {
+        for note in filtered {
             if byCourse[note.course] == nil { order.append(note.course) }
             byCourse[note.course, default: []].append(note)
         }
@@ -16,20 +35,64 @@ struct NotesListView: View {
 
     var body: some View {
         List {
+            if !bookmarkedNotes.isEmpty {
+                Section("Bookmarked") {
+                    ForEach(bookmarkedNotes) { note in
+                        noteRow(note, showCourse: true)
+                    }
+                }
+            }
             ForEach(courses, id: \.course) { group in
                 Section("\(group.course) · \(group.title)") {
                     ForEach(group.notes) { note in
-                        NavigationLink(value: DSAIRoute.note(note.slug)) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(note.unitLabel).font(.subheadline).foregroundStyle(.secondary)
-                                Text(note.title)
-                            }
-                        }
+                        noteRow(note, showCourse: false)
                     }
                 }
             }
         }
+        .overlay {
+            if filtered.isEmpty {
+                ContentUnavailableView.search(text: query)
+            }
+        }
+        .searchable(text: $query, prompt: "Filter lectures and headings")
         .navigationTitle("Notes")
+    }
+
+    private func noteRow(_ note: Note, showCourse: Bool) -> some View {
+        let saved = app.isBookmarked(.notes, key: note.slug)
+        let read = app.isNoteRead(note.slug)
+        let isLast = app.settings.lastOpenedNote == note.slug
+        return NavigationLink(value: DSAIRoute.note(note.slug)) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(showCourse ? "\(note.course) · \(note.unitLabel)" : note.unitLabel)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        if isLast {
+                            Text("Last read")
+                                .font(.caption2.weight(.medium))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1)
+                                .background(Color(.accent).opacity(0.14), in: .capsule)
+                                .foregroundStyle(Color(.accent))
+                        }
+                    }
+                    Text(note.title)
+                }
+                Spacer()
+                if saved {
+                    Image(systemName: "bookmark.fill")
+                        .font(.caption)
+                        .foregroundStyle(Color(.accent))
+                } else if read {
+                    Image(systemName: "checkmark")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+        }
     }
 }
 

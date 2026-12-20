@@ -181,4 +181,83 @@ struct FlashcardStoreTests {
         #expect(s.studyCount(at: clock.now.addingTimeInterval(60)) == 20,
                 "19 new cards left today, plus the learning card once its step has elapsed")
     }
+
+    @Test func nextDueHandlesMoreThanTenSameDayCandidatesAndExactSinglePass() throws {
+        // 15 review cards due later today (e.g. after a timezone shift), today's review cap maxed out.
+        var states: [String: CardState] = [:]
+        for i in 1...15 {
+            states["c\(i)"] = CardState(phase: .review, interval: 2, reps: 2,
+                                        due: clock.now.addingTimeInterval(TimeInterval(i * 60)))
+        }
+        let todayKey = SRS.dayKey(clock.now, calendar: cal)
+        try file.save(FlashcardSave(states: states, log: [todayKey: DayLog(newDone: 0, reviewsDone: 200)],
+                                    limits: Limits(newPerDay: 0, reviewPerDay: 200), shuffleSeed: 1))
+        let s = store(15)
+        #expect(s.queue.isEmpty)
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: clock.now))!
+        #expect(s.nextDue == tomorrow, "must still find tomorrow despite >10 earlier timestamps today")
+    }
+
+    @Test func undoRollsBackStudyActionAndUnitSummariesCountAccurately() {
+        var actions = 0
+        let s = FlashcardStore(cards: [Fixtures.card("a1", unit: "Lecture_1"), Fixtures.card("b1", unit: "Lecture_2")],
+                               save: file, now: { [clock] in clock.now }, calendar: cal,
+                               onStudyAction: { actions += 1 },
+                               onUndoStudyAction: { _ in actions -= 1 })
+        s.reveal()
+        s.grade(.easy)
+        #expect(actions == 1)
+        s.undo()
+        #expect(actions == 0)
+
+        let summaries = s.unitSummaries(at: clock.now)
+        #expect(summaries["COM6001::Lecture_1"] == UnitCounts(due: 0, learning: 0, fresh: 1, total: 1))
+        #expect(summaries["COM6001::Lecture_2"] == UnitCounts(due: 0, learning: 0, fresh: 1, total: 1))
+    }
+
+    @Test func bookmarkedOnlyFiltersFlashcards() {
+        let saved: Set<String> = ["c2", "c4"]
+        let s = FlashcardStore(cards: cards(5), save: file, now: { [clock] in clock.now }, calendar: cal,
+                               isBookmarked: { saved.contains($0) })
+        #expect(s.bookmarkedCount == 2)
+        s.setBookmarkedOnly(true)
+        #expect(Set(s.queue) == saved)
+    }
+
+    @Test func aCardUnbookmarkedMidDeckLeavesABookmarkedOnlyQueue() {
+        var saved: Set<String> = ["c2", "c4"]
+        let s = FlashcardStore(cards: cards(5), save: file, now: { [clock] in clock.now }, calendar: cal,
+                               isBookmarked: { saved.contains($0) })
+        s.setBookmarkedOnly(true)
+        let first = s.queue[0]
+        saved.remove(first)
+        s.reveal()
+        s.refill() // a card turned over stays until graded
+        #expect(s.queue.first == first)
+        s.grade(.again) // Again would bring it back; unbookmarked, it goes
+        #expect(!s.queue.contains(first))
+        #expect(!s.queue.isEmpty)
+    }
+
+    @Test func undoAfterMidnightTakesBackTheActionOnTheDayItWasGraded() {
+        var undoneAt: Date?
+        clock.now = at(day: 15, hour: 23, minute: 59)
+        let s = FlashcardStore(cards: cards(5), save: file, now: { [clock] in clock.now }, calendar: cal,
+                               onUndoStudyAction: { undoneAt = $0 })
+        s.reveal()
+        s.grade(.again) // still learning, so the queue stays and Undo survives midnight
+        clock.now = at(day: 16, hour: 0, minute: 1)
+        s.undo()
+        #expect(undoneAt == at(day: 15, hour: 23, minute: 59))
+    }
+
+    @MainActor @Test func reloadingFromItsOwnSnapshotDropsAStaleUndo() {
+        // A restore replaces the activity log Undo would take a study action back from.
+        let s = store()
+        s.reveal()
+        s.grade(.good)
+        #expect(s.canUndo)
+        s.restore(s.snapshot())
+        #expect(!s.canUndo)
+    }
 }

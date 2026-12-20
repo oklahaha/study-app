@@ -1,11 +1,12 @@
 import SwiftUI
 
 /// One PMLE / AWS question: the stem, shuffled options, Check, and after checking the verdict,
-/// the explanation, its references and any review note. Answers are kept in original labels.
+/// the explanation, its in-app references and any review note. Answers are kept in original labels.
 struct ExamCardView: View {
     let question: ExamQuestion
     let store: QuizStore<ExamQuestion>
     let bank: ExamBank
+    @State private var safariDestination: SafariDestination?
 
     private var isMulti: Bool { question.answers.count > 1 }
     private var revealed: Bool { store.isRevealed }
@@ -25,25 +26,49 @@ struct ExamCardView: View {
                     let opt = question.options[original]
                     OptionButton(letter: optionLetter(position), isMulti: isMulti, isPicked: picked.contains(opt.label),
                                  isAnswer: question.answers.contains(opt.label), revealed: revealed,
-                                 action: { store.select(opt.label) }) {
-                        optionText(opt.text)
+                                 action: {
+                                     if !revealed { Haptics.select() }
+                                     store.select(opt.label)
+                                 }) {
+                        ExamOptionText(text: opt.text)
                     }
                 }
             }
             if revealed {
                 Verdict(right: QuizRun.isCorrect(picked, question.answers),
                         answer: question.answers.compactMap { shuffle.origToDisplay[$0] }.sorted().joined(separator: ", "))
-                explanation(shuffle)
+                ExamExplanationView(question: question, shuffle: shuffle) { url in
+                    safariDestination = SafariDestination(url: url)
+                }
                 CardActions(store: store)
             } else {
                 CheckHint(store: store, needed: question.answers.count)
             }
+        }
+        .sheet(item: $safariDestination) { destination in
+            SafariView(url: destination.url)
+                .ignoresSafeArea()
         }
     }
 
     // MARK: - Parts
 
     private var badges: some View {
+        ExamQuestionBadges(question: question, bank: bank)
+    }
+
+    private var stem: some View {
+        ExamStemView(text: question.question)
+    }
+}
+
+// MARK: - Reusable exam card pieces (shared with Timed Mock Exam)
+
+struct ExamQuestionBadges: View {
+    let question: ExamQuestion
+    let bank: ExamBank
+
+    var body: some View {
         HStack(spacing: 8) {
             if let domain = bank.domains.first(where: { $0.id == question.domain }) {
                 Text("§\(domain.id) \(domain.name)")
@@ -60,10 +85,14 @@ struct ExamCardView: View {
         }
         .font(.footnote)
     }
+}
 
-    private var stem: some View {
+struct ExamStemView: View {
+    let text: String
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ForEach(Array(Format.splitCodeBlocks(question.question).enumerated()), id: \.offset) { _, segment in
+            ForEach(Array(Format.splitCodeBlocks(text).enumerated()), id: \.offset) { _, segment in
                 switch segment {
                 case .text(let text):
                     Text(text).font(.body)
@@ -79,10 +108,13 @@ struct ExamCardView: View {
         }
         .textSelection(.enabled)
     }
+}
 
-    /// A numbered procedure shows one step per line; anything else as written.
-    @ViewBuilder
-    private func optionText(_ text: String) -> some View {
+/// A numbered procedure shows one step per line; anything else as written.
+struct ExamOptionText: View {
+    let text: String
+
+    var body: some View {
         if let numbered = Format.parseNumberedSteps(text) {
             VStack(alignment: .leading, spacing: 4) {
                 if !numbered.lead.isEmpty { Text(numbered.lead) }
@@ -94,11 +126,17 @@ struct ExamCardView: View {
             Text(text)
         }
     }
+}
 
-    private func explanation(_ shuffle: Shuffle) -> some View {
+struct ExamExplanationView: View {
+    let question: ExamQuestion
+    let shuffle: Shuffle
+    let onOpenURL: (URL) -> Void
+
+    var body: some View {
         let parts = Format.splitExplanation(Presenter.remapExplanation(question.explanation, shuffle.origToDisplay))
         let references = Format.parseReferences(question.reference)
-        return VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 12) {
             Text("Explanation").font(.headline)
             if parts.paragraphs.isEmpty {
                 Text("No explanation available for this question.").foregroundStyle(.secondary)
@@ -114,10 +152,16 @@ struct ExamCardView: View {
                 }
             }
             ForEach(references, id: \.self) { url in
-                Link(url.absoluteString, destination: url).font(.footnote)
+                Button {
+                    onOpenURL(url)
+                } label: {
+                    Label(Self.readableLink(url), systemImage: "safari")
+                        .font(.footnote)
+                        .multilineTextAlignment(.leading)
+                }
             }
             if question.needsReview {
-                reviewNote(shuffle)
+                reviewNote
             }
         }
         .textSelection(.enabled)
@@ -126,7 +170,7 @@ struct ExamCardView: View {
         .background(.fill.quinary, in: .rect(cornerRadius: 12))
     }
 
-    private func reviewNote(_ shuffle: Shuffle) -> some View {
+    private var reviewNote: some View {
         // Notes name the original letters, and a letter can't always be told from a word ("A cache…"),
         // so the note stays as written and says where its letters went.
         let moved = question.optionLabels.compactMap { label in
@@ -149,6 +193,13 @@ struct ExamCardView: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.orange.opacity(0.12), in: .rect(cornerRadius: 10))
+    }
+
+    private static func readableLink(_ url: URL) -> String {
+        guard let host = url.host else { return url.absoluteString }
+        let path = url.path == "/" ? "" : url.path
+        let combined = host + path
+        return combined.count > 64 ? String(combined.prefix(61)) + "…" : combined
     }
 }
 

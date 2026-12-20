@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import StudyConsole
 
@@ -50,5 +51,17 @@ struct NotesPageTests {
         #expect(html.contains("A &lt;b&gt; &amp; B"))
         #expect(!html.contains("A <b> & B"))
         #expect(html.components(separatedBy: "left:").count - 1 == 2, "exactly two delimiters: $$…$$ and \\(…\\)")
+    }
+
+    @Test func pageInjectsExplicitThemeAndFontScale() {
+        let note = Note(slug: "C-1", course: "C", courseTitle: "Course", unitLabel: "Lecture 1", title: "Title",
+                        meta: "Meta", headings: [], html: "<p>Hi</p>")
+        let dark = NotesPage.html(for: note, theme: .dark, fontScale: 1.15)
+        #expect(dark.contains(#"data-theme="dark""#))
+        #expect(dark.contains("--note-scale: 1.15;"))
+
+        let light = NotesPage.html(for: note, theme: .light, fontScale: 0.85)
+        #expect(light.contains(#"data-theme="light""#))
+        #expect(light.contains("--note-scale: 0.85;"))
     }
 }

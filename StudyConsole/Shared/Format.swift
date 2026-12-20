@@ -52,12 +52,15 @@ nonisolated enum Format {
 
     private static let maxSteps = 20
     private static let anyMarker = regex(#"(^|[\s:])([0-9]{1,2})([.)]?)\s+(?=(\S))"#)
+    private static let markerRegexes: [NSRegularExpression] = (1...maxSteps).map { n in
+        regex(#"(^|[\s:])\#(n)([.)]?)\s+(?=(\S))"#)
+    }
 
     /// A digit only counts as a marker with a "." / ")" separator, or when the word after it is not
     /// lowercase ("a cluster with 2 n1-highcpu-64 machines" is prose). `mustOpen` also requires it to
     /// open the text or follow a colon.
     private static func findMarker(_ s: NSString, _ n: Int, from: Int, mustOpen: Bool) -> (at: Int, body: Int)? {
-        let re = regex(#"(^|[\s:])\#(n)([.)]?)\s+(?=(\S))"#)
+        let re = markerRegexes[n - 1]
         let range = NSRange(location: from, length: s.length - from)
         for m in re.matches(in: s as String, options: .withoutAnchoringBounds, range: range) {
             let at = m.range.location + m.range(at: 1).length

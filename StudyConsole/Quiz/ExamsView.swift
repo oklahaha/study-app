@@ -1,29 +1,67 @@
 import SwiftUI
 
-/// The Exams tab: the two certification banks.
+/// The Exams tab: Practice and Timed Mock Exam for both certification banks, plus recent mock history.
 struct ExamsView: View {
     @Environment(Library.self) private var library
+    @State private var showSearch = false
 
     var body: some View {
         List {
-            row(.pmle, library.pmle, route: .pmle)
-            row(.aif, library.aif, route: .aif)
+            bankSection(.pmle, library.pmle, practice: .pmle, mock: .mockPMLE)
+            bankSection(.aif, library.aif, practice: .aif, mock: .mockAIF)
         }
         .navigationTitle("Exams")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Search", systemImage: "magnifyingglass") { showSearch = true }
+            }
+        }
+        .sheet(isPresented: $showSearch) { SearchView() }
     }
 
-    private func row(_ bank: ExamBank, _ state: Loaded<QuizStore<ExamQuestion>>, route: ExamRoute) -> some View {
-        NavigationLink(value: route) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(bank.title).font(.headline)
-                Text(bank.subtitle).font(.subheadline).foregroundStyle(.secondary)
-                switch state {
-                case .loading: ProgressView()
-                case .failed(let message): Text(message).font(.footnote).foregroundStyle(.secondary)
-                case .ready(let store): Text(store.summary).font(.footnote).foregroundStyle(.secondary)
+    private func bankSection(_ bank: ExamBank, _ state: Loaded<QuizStore<ExamQuestion>>,
+                             practice: ExamRoute, mock: ExamRoute) -> some View {
+        let recentMocks = library.mockHistory.attempts(for: bank)
+        return Section {
+            NavigationLink(value: practice) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(bank.title).font(.headline)
+                    Text(bank.subtitle).font(.subheadline).foregroundStyle(.secondary)
+                    switch state {
+                    case .loading:
+                        ProgressView()
+                    case .failed(let message):
+                        Text(message).font(.footnote).foregroundStyle(.secondary)
+                    case .ready(let store):
+                        Text(store.summary).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                        if !store.items.isEmpty {
+                            ProgressView(value: Double(store.bankTally.answered), total: Double(store.items.count))
+                                .tint(Color(.accent))
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+
+            NavigationLink(value: mock) {
+                LabeledContent {
+                    if let latest = recentMocks.first {
+                        Text("\(latest.percent)%")
+                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2)
+                            .background((latest.passed ? Color.green : Color.red).opacity(0.2), in: .capsule)
+                    } else {
+                        Text("Weighted")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                } label: {
+                    Label("Timed Mock Exam", systemImage: "timer")
                 }
             }
-            .padding(.vertical, 4)
+        } header: {
+            Text(bank.code)
         }
     }
 }
@@ -34,13 +72,35 @@ struct ExamQuizScreen: View {
     @Environment(Library.self) private var library
 
     var body: some View {
-        let bank: ExamBank = route == .pmle ? .pmle : .aif
-        LoadedView(route == .pmle ? library.pmle : library.aif) { store in
-            QuizView(store: store, title: bank.code) {
+        switch route {
+        case .pmle:
+            examQuiz(bank: .pmle, state: library.pmle, bookmarkKind: .pmle)
+        case .aif:
+            examQuiz(bank: .aif, state: library.aif, bookmarkKind: .aif)
+        case .mockPMLE:
+            MockExamScreen(bank: .pmle)
+        case .mockAIF:
+            MockExamScreen(bank: .aif)
+        }
+    }
+
+    private func examQuiz(bank: ExamBank, state: Loaded<QuizStore<ExamQuestion>>, bookmarkKind: BookmarkKind) -> some View {
+        LoadedView(state) { store in
+            QuizView(store: store, title: bank.code, bookmarkKind: bookmarkKind,
+                     supportsNeedsReviewFilter: true, supportsExamIDJump: true,
+                     filterDescription: sectionDescription(store.filter.sections, bank: bank)) {
                 SectionsView(store: store, bank: bank)
             } card: { question in
                 ExamCardView(question: question, store: store, bank: bank)
             }
         }
+    }
+
+    private func sectionDescription(_ sections: [Int], bank: ExamBank) -> String? {
+        guard !sections.isEmpty else { return nil }
+        if sections.count == 1, let id = sections.first, let domain = bank.domains.first(where: { $0.id == id }) {
+            return "§\(domain.id) \(domain.name)"
+        }
+        return "\(sections.count) sections"
     }
 }
