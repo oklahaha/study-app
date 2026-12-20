@@ -90,11 +90,19 @@ to port.
 
 - Feature folders under `StudyConsole/`: `App/` (entry, tabs, `Library` that loads the data and owns one store
   per mode), `Content/` (the five JSON files, Codable models, `ExamBank` sections), `Shared/`, `Quiz/`,
-  `Flashcards/`, `Notes/` (reader plus `Web/` with KaTeX and `notes.css`), `Today/`, `DSAI/`.
+  `Flashcards/`, `Notes/` (reader plus `Web/` with KaTeX and `notes.css`), `Today/` (also settings and
+  `Backup`), `DSAI/` (also `DSAILink`, notes ↔ cards/MCQs matched by unit label), `Search/` (offline search
+  over every source), `Analytics/` (activity, exam readiness, SRS maturity, forecast, leeches). Timed mock
+  exams are `Quiz/MockExam` and `MockExamView`.
 - Pure ports of the web `lib/` live in `Shared/` (`Hash`, `Format`, `Rich`, `DeckFilter`), `Quiz/` (`Presenter`,
   `QuizRun`) and `Flashcards/` (`SRS`); their tests port the web's test cases plus parity values from node.
-- `@Observable` main-actor stores (`QuizStore`, `FlashcardStore`, `AppStore`) save JSON in Application Support
-  through `SaveFile` on every change; an unreadable file is renamed `*.corrupt-<time>.json`, never overwritten.
+- `@Observable` main-actor stores (`QuizStore`, `FlashcardStore`, `AppStore`, `MockHistoryStore`) save JSON in
+  Application Support through `SaveFile` on every change; an unreadable file is renamed `*.corrupt-<time>.json`,
+  never overwritten, and while it's there export asks before leaving that mode out.
+- Backup restore (`Library.restoreBackup`) stages every file, journals the swap (`restore-journal.json`), then
+  hard-links/renames via `SaveSwap`. `RestoreJournal.recover()` runs before any store loads; if it fails the app
+  shows only a retry screen, so nothing is saved over files it will put back. `BackupCodec.decode` rejects a
+  section missing any field the exporter writes, so a new save field must stay optional or get a migration.
 - DSAI formulas: SwiftMath draws them into inline images (`MathImage`, `RichText`); `LaTeXCompat.rewrites` maps
   any command SwiftMath lacks, and `MathTests/everyBundledFormulaParses` fails on a formula it can't parse.
 - Notes: a SwiftUI `WebView` served from `studyconsole://notes/` by a scheme handler (bundled KaTeX
