@@ -27,7 +27,7 @@ struct SectionsView: View {
                 Text("Accuracy is over the whole bank. It turns green at \(passMark)% and red below it.")
             }
         }
-        .tint(.primary)
+        .tint(.primary) // row text stays plain; check marks use the asset accent, since Color.accentColor follows the tint
     }
 
     private func toggle(_ id: Int) {
@@ -39,7 +39,7 @@ struct SectionsView: View {
     private func row(title: String, detail domain: Domain?, selected: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                .foregroundStyle(selected ? AnyShapeStyle(Color(.accent)) : AnyShapeStyle(.tertiary))
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                 if let domain {

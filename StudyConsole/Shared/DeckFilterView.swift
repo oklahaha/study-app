@@ -34,13 +34,13 @@ struct DeckFilterView: View {
                 }
             }
         }
-        .tint(.primary)
+        .tint(.primary) // row text stays plain; check marks use the asset accent, since Color.accentColor follows the tint
     }
 
     private func row(_ title: String, symbol: String, detail: String?) -> some View {
         HStack {
             Image(systemName: symbol)
-                .foregroundStyle(symbol == "circle" ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.tint))
+                .foregroundStyle(symbol == "circle" ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Color(.accent)))
             Text(title)
             Spacer()
             if let detail { Text(detail).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }

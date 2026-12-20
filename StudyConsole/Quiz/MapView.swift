@@ -33,7 +33,7 @@ struct MapView<Item: Quizzable>: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(fill(outcome), in: .rect(cornerRadius: 8))
                 .overlay {
-                    if index == store.pos { RoundedRectangle(cornerRadius: 8).strokeBorder(.primary, lineWidth: 2) }
+                    if index == store.pos { RoundedRectangle(cornerRadius: 8).strokeBorder(.tint, lineWidth: 3) }
                 }
         }
         .buttonStyle(.plain)

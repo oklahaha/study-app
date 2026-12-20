@@ -36,9 +36,10 @@ struct FlashcardsView: View {
         }
         .navigationTitle("Flashcards")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar) // the grade buttons take the bottom edge
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button("Decks", systemImage: "line.3.horizontal.decrease") { showFilter = true }
+                Button("Decks", systemImage: "square.stack.3d.up") { showFilter = true }
                 Button("Limits", systemImage: "slider.horizontal.3") { showLimits = true }
             }
         }
@@ -107,14 +108,17 @@ struct FlashcardsView: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8),
                                          count: dynamicTypeSize.isAccessibilitySize ? 2 : 4), spacing: 8) {
                     ForEach(Grade.allCases, id: \.self) { grade in
-                        Button { store.grade(grade) } label: {
+                        let button = Button { store.grade(grade) } label: {
                             VStack(spacing: 2) {
                                 Text(grade.label).font(.headline)
                                 Text(store.previews[grade] ?? "").font(.caption.monospacedDigit())
                             }
                             .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.bordered)
+                        // Good is the usual answer, so it's the filled one.
+                        Group {
+                            if grade == .good { button.buttonStyle(.borderedProminent) } else { button.buttonStyle(.bordered) }
+                        }
                         .accessibilityLabel("\(grade.label), \(store.previews[grade] ?? "")")
                     }
                 }
@@ -204,6 +208,7 @@ private struct LimitsView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
+            .presentationDetents([.medium, .large])
             .confirmationDialog("Forget every card's review history and start over?", isPresented: $confirmReset,
                                 titleVisibility: .visible) {
                 Button("Reset", role: .destructive) { store.resetHistory() }

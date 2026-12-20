@@ -1,5 +1,5 @@
-import Foundation
 import Observation
+import SwiftUI
 
 enum AppTab: Hashable { case today, exams, dsai }
 
@@ -10,6 +10,16 @@ nonisolated struct AppSave: Codable, Equatable, Sendable {
     var reminderHour = 19
     var reminderMinute = 0
     var activity = ActivityLog()
+    /// "light" or "dark"; nil (or anything else) follows the system. Optional so older saves still decode.
+    var appearance: String?
+
+    var colorScheme: ColorScheme? {
+        switch appearance {
+        case "light": .light
+        case "dark": .dark
+        default: nil
+        }
+    }
 }
 
 @MainActor @Observable final class AppStore {
@@ -42,6 +52,11 @@ nonisolated struct AppSave: Codable, Equatable, Sendable {
         settings.reminderOn = on
         settings.reminderHour = min(23, max(0, hour))
         settings.reminderMinute = min(59, max(0, minute))
+        persist()
+    }
+
+    func setAppearance(_ scheme: ColorScheme?) {
+        settings.appearance = scheme == .dark ? "dark" : scheme == .light ? "light" : nil
         persist()
     }
 

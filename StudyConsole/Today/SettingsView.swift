@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// App settings: the daily reminder.
+/// App settings: appearance and the daily reminder.
 struct SettingsView: View {
     @Environment(AppStore.self) private var app
     @Environment(Library.self) private var library
@@ -11,6 +11,16 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section("Appearance") {
+                    Picker("Appearance", selection: Binding(get: { app.settings.colorScheme },
+                                                            set: { app.setAppearance($0) })) {
+                        Text("System").tag(ColorScheme?.none)
+                        Text("Light").tag(ColorScheme?.some(.light))
+                        Text("Dark").tag(ColorScheme?.some(.dark))
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                }
                 Section {
                     Toggle("Daily reminder", isOn: Binding(get: { app.settings.reminderOn }, set: { on in
                         Task { await setReminder(on) }
@@ -38,6 +48,7 @@ struct SettingsView: View {
                     Button("Done") { dismiss() }
                 }
             }
+            .presentationDetents([.medium, .large])
             .task {
                 if app.settings.reminderOn { denied = await ReminderScheduler.isDenied() }
             }

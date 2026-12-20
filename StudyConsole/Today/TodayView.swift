@@ -14,7 +14,12 @@ struct TodayView: View {
                 LabeledContent {
                     Text(app.todayActions == 1 ? "1 today" : "\(app.todayActions) today")
                 } label: {
-                    Label(app.streak == 0 ? "No streak yet" : "\(app.streak)-day streak", systemImage: "flame")
+                    Label {
+                        Text(app.streak == 0 ? "No streak yet" : "\(app.streak)-day streak")
+                    } icon: {
+                        Image(systemName: app.streak == 0 ? "flame" : "flame.fill")
+                            .foregroundStyle(app.streak == 0 ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.orange))
+                    }
                 }
                 .accessibilityElement(children: .combine)
             }
@@ -26,14 +31,16 @@ struct TodayView: View {
                 case .failed(let message):
                     Label(message, systemImage: "exclamationmark.triangle")
                 case .ready(let store):
+                    let count = store.studyCount(at: now) // builds a whole queue, so once per render
                     HStack {
-                        Label("\(store.studyCount(at: now)) to study now", systemImage: "rectangle.stack")
+                        Label("\(count) to study now", systemImage: "rectangle.stack")
                         Spacer()
                         Button("Start") {
                             app.dsaiPath = [.flashcards]
                             app.selectedTab = .dsai
                         }
                         .buttonStyle(.borderedProminent)
+                        .disabled(count == 0 && store.queue.isEmpty) // a learning card in the live queue still plays
                     }
                 }
             }

@@ -42,15 +42,16 @@ struct McqCardView: View {
             } else {
                 if !question.hint.isEmpty {
                     if showHint {
-                        RichText(question.hint, style: .callout)
+                        Label { RichText(question.hint, style: .callout) } icon: { Image(systemName: "lightbulb") }
                             .padding(12)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(.fill.quinary, in: .rect(cornerRadius: 10))
                     } else {
                         Button("Hint", systemImage: "lightbulb") { showHint = true }
+                            .buttonStyle(.bordered)
                     }
                 }
-                CheckRow(store: store, needed: question.answers.count)
+                CheckHint(store: store, needed: question.answers.count)
             }
         }
     }

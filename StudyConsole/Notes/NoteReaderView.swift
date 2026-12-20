@@ -25,7 +25,9 @@ struct NoteReaderView: View {
     var body: some View {
         WebView(page)
             .navigationTitle(note.title)
+            .navigationSubtitle(note.unitLabel)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .tabBar) // else the tab bar covers the lecture bar
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Menu("Contents", systemImage: "list.bullet") {
@@ -43,8 +45,6 @@ struct NoteReaderView: View {
                 ToolbarItemGroup(placement: .bottomBar) {
                     Button("Previous lecture", systemImage: "chevron.backward") { open(offset: -1) }
                         .disabled(neighbour(-1) == nil)
-                    Spacer()
-                    Text(note.unitLabel).font(.footnote).foregroundStyle(.secondary)
                     Spacer()
                     Button("Next lecture", systemImage: "chevron.forward") { open(offset: 1) }
                         .disabled(neighbour(1) == nil)

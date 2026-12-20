@@ -36,7 +36,7 @@ struct ExamCardView: View {
                 explanation(shuffle)
                 CardActions(store: store)
             } else {
-                CheckRow(store: store, needed: question.answers.count)
+                CheckHint(store: store, needed: question.answers.count)
             }
         }
     }
@@ -56,7 +56,7 @@ struct ExamCardView: View {
                     .background(.orange.opacity(0.15), in: .capsule)
             }
             Spacer()
-            Text("ID \(question.id)").foregroundStyle(.tertiary)
+            Text("ID \(question.id)").foregroundStyle(.secondary)
         }
         .font(.footnote)
     }

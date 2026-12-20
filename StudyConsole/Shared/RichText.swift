@@ -59,8 +59,9 @@ struct RichText: View {
         }
     }
 
+    /// A little larger than the text, as KaTeX does: Latin Modern looks small next to SF.
     private var fontSize: CGFloat {
-        UIFont.preferredFont(forTextStyle: UIFont.TextStyle(style), compatibleWith: traits).pointSize
+        (UIFont.preferredFont(forTextStyle: UIFont.TextStyle(style), compatibleWith: traits).pointSize * 1.15).rounded()
     }
 
     private var color: UIColor { UIColor.label.resolvedColor(with: traits) }

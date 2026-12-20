@@ -51,6 +51,7 @@ struct QuizView<Item: Quizzable, Card: View, Filter: View>: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar) // the Previous / Check / Next bar takes the bottom edge
         .onAppear {
             // Only a fresh visit rebuilds Wrong only; coming back from another tab or a sheet keeps the run.
             if !opened {
@@ -63,8 +64,9 @@ struct QuizView<Item: Quizzable, Card: View, Filter: View>: View {
                 Button("Map", systemImage: "square.grid.3x3") { showMap = true }
                     .disabled(store.run.isEmpty)
                 Menu("More", systemImage: "ellipsis") {
-                    Toggle("Wrong only (\(store.wrongCount))", isOn: Binding(get: { store.wrongOnly },
-                                                                             set: { store.setWrongOnly($0) }))
+                    Toggle(isOn: Binding(get: { store.wrongOnly }, set: { store.setWrongOnly($0) })) {
+                        Label("Wrong only (\(store.wrongCount))", systemImage: "xmark.circle")
+                    }
                     Button("Filter", systemImage: "line.3.horizontal.decrease") { showFilter = true }
                     Button("Jump to question", systemImage: "arrow.right.to.line") {
                         jumpText = ""
@@ -114,34 +116,52 @@ struct QuizView<Item: Quizzable, Card: View, Filter: View>: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// Previous / Check / Next, with Previous and Next shrinking to their icons when the words don't fit.
     private var navigation: some View {
-        HStack {
-            Button { store.go(to: store.pos - 1) } label: { NavLabel(title: "Previous", systemImage: "chevron.backward") }
-                .disabled(store.pos == 0)
-            Spacer()
-            Button { store.go(to: store.pos + 1) } label: {
-                NavLabel(title: "Next", systemImage: "chevron.forward", trailingIcon: true)
-            }
-            .disabled(store.pos >= store.run.count - 1)
+        ViewThatFits(in: .horizontal) {
+            navigationRow(iconOnly: false)
+            navigationRow(iconOnly: true)
         }
         .buttonStyle(.bordered)
+        .lineLimit(1)
         .padding(.horizontal)
         .padding(.vertical, 8)
         .background(.bar)
     }
+
+    private func navigationRow(iconOnly: Bool) -> some View {
+        HStack {
+            Button { store.go(to: store.pos - 1) } label: {
+                NavLabel(title: "Previous", systemImage: "chevron.backward", iconOnly: iconOnly)
+            }
+                .disabled(store.pos == 0)
+            Spacer()
+            if store.current != nil && !store.isRevealed {
+                Button("Check") { store.check() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!store.canCheck)
+                Spacer()
+            }
+            let next = Button { store.go(to: store.pos + 1) } label: {
+                NavLabel(title: "Next", systemImage: "chevron.forward", iconOnly: iconOnly, trailingIcon: true)
+            }
+            .disabled(store.pos >= store.run.count - 1)
+            // Once checked, Next is the main action.
+            if store.isRevealed { next.buttonStyle(.borderedProminent) } else { next }
+        }
+    }
 }
 
-/// "‹ Previous" or "Next ›", and only the icon at accessibility text sizes, where the words would break
-/// across lines (`.iconOnly` keeps the title for VoiceOver).
+/// "‹ Previous" or "Next ›", or only the icon (`.iconOnly` keeps the title for VoiceOver).
 struct NavLabel: View {
     let title: String
     let systemImage: String
+    var iconOnly = false
     var trailingIcon = false
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let label = Label(title, systemImage: systemImage)
-        if dynamicTypeSize.isAccessibilitySize {
+        if iconOnly {
             label.labelStyle(.iconOnly)
         } else if trailingIcon {
             label.labelStyle(TrailingIconLabelStyle())
@@ -166,11 +186,11 @@ extension QuizStore {
         t.answered == 0 ? 0 : Int((Double(t.right) / Double(t.answered) * 100).rounded())
     }
 
-    /// "12/416 · 75% · 3 wrong" over the whole bank, or "Not started · 416 questions".
+    /// "12 of 416 · 75% · 3 wrong" over the whole bank, or "Not started · 416 questions".
     var summary: String {
         let t = bankTally
-        guard t.answered > 0 else { return "Not started · \(items.count) questions" }
-        return "\(t.answered)/\(items.count) · \(Self.percent(t))% · \(t.wrong) wrong"
+        guard t.answered > 0 else { return "Not started · \(items.count.formatted()) questions" }
+        return "\(t.answered.formatted()) of \(items.count.formatted()) · \(Self.percent(t))% · \(t.wrong.formatted()) wrong"
     }
 }
 
@@ -228,26 +248,18 @@ struct OptionButton<Content: View>: View {
     }
 }
 
-/// Check, and why it isn't ready yet.
-struct CheckRow<Item: Quizzable>: View {
+/// Why Check (in the bottom bar) isn't ready yet.
+struct CheckHint<Item: Quizzable>: View {
     let store: QuizStore<Item>
     let needed: Int
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
-        layout {
-            Button("Check") { store.check() }
-                .buttonStyle(.borderedProminent)
-                .disabled(!store.canCheck)
-            if !store.canCheck {
-                Text(needed == 1 ? "Pick an answer to check it"
-                     : store.pending.count < needed ? "Pick \(needed - store.pending.count) more to check"
-                     : "Pick only \(needed) to check")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
+        if !store.canCheck {
+            Text(needed == 1 ? "Pick an answer to check it"
+                 : store.pending.count < needed ? "Pick \(needed - store.pending.count) more to check"
+                 : "Pick only \(needed) to check")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
     }
 }
@@ -267,22 +279,13 @@ struct Verdict: View {
     }
 }
 
-/// Try again, and Next unless this is the last question.
+/// Try again; Next is in the bottom bar.
 struct CardActions<Item: Quizzable>: View {
     let store: QuizStore<Item>
 
     var body: some View {
-        HStack {
-            Button("Try again") { store.tryAgain() }
-                .buttonStyle(.bordered)
-            Spacer()
-            if store.pos < store.run.count - 1 {
-                Button { store.go(to: store.pos + 1) } label: {
-                    NavLabel(title: "Next", systemImage: "arrow.right", trailingIcon: true)
-                }
-                .buttonStyle(.borderedProminent)
-            }
-        }
+        Button("Try again", systemImage: "arrow.counterclockwise") { store.tryAgain() }
+            .buttonStyle(.bordered)
     }
 }
 

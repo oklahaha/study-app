@@ -7,10 +7,10 @@ struct DSAIView: View {
     var body: some View {
         List {
             NavigationLink(value: DSAIRoute.flashcards) {
-                row("Flashcards", systemImage: "rectangle.stack", detail: detail(library.flashcards) { "\($0.cards.count) cards" })
+                row("Flashcards", systemImage: "rectangle.stack", detail: detail(library.flashcards) { "\($0.cards.count.formatted()) cards" })
             }
             NavigationLink(value: DSAIRoute.quiz) {
-                row("Quiz", systemImage: "checklist", detail: detail(library.dsaiQuiz) { "\($0.items.count) questions" })
+                row("Quiz", systemImage: "checklist", detail: detail(library.dsaiQuiz) { "\($0.items.count.formatted()) questions" })
             }
             NavigationLink(value: DSAIRoute.notes) {
                 row("Notes", systemImage: "book", detail: detail(library.notes) { "\($0.count) lectures" })

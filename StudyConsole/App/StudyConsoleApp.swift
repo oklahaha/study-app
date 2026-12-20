@@ -62,6 +62,7 @@ struct RootView: View {
                 }
             }
         }
+        .preferredColorScheme(app.settings.colorScheme)
         .task {
             await library.loadStudyContent()
             await library.loadNotes()

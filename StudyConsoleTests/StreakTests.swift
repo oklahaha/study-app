@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import StudyConsole
 
@@ -41,5 +42,23 @@ struct StreakTests {
         #expect(reopened.settings.reminderOn)
         #expect(reopened.settings.reminderHour == 7)
         #expect(reopened.settings.reminderMinute == 30)
+    }
+}
+
+@MainActor
+struct AppearanceTests {
+    @Test func appearanceIsSavedAndASaveWithoutItFollowsTheSystem() throws {
+        let file: SaveFile<AppSave> = Fixtures.tempSave("app")
+        // A save written before the setting existed still loads, keeping its streak.
+        try file.save(AppSave(reminderOn: true))
+        let store = AppStore(save: file)
+        #expect(store.settings.reminderOn)
+        #expect(store.settings.colorScheme == nil)
+
+        store.setAppearance(.dark)
+        #expect(AppStore(save: file).settings.colorScheme == .dark)
+        store.setAppearance(nil)
+        #expect(AppStore(save: file).settings.colorScheme == nil)
+        #expect(AppSave(appearance: "sepia").colorScheme == nil)
     }
 }
