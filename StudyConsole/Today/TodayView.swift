@@ -6,7 +6,7 @@ struct TodayView: View {
     @Environment(Library.self) private var library
     @Environment(\.scenePhase) private var scenePhase
     @State private var showSettings = false
-    @State private var now = Date.now // refreshed on appear and on return to the app
+    @State private var now = Date.now // refreshed on appear, on return to the app, and every 30 s
 
     var body: some View {
         List {
@@ -60,9 +60,15 @@ struct TodayView: View {
             }
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
-        .onAppear { now = .now }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { now = .now }
+        }
+        // On each visit and then every 30 s: learning steps come due by the minute.
+        .task {
+            while !Task.isCancelled {
+                now = .now
+                try? await Task.sleep(for: .seconds(30))
+            }
         }
     }
 

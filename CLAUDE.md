@@ -54,7 +54,8 @@ to port.
   Swift's plain `*` traps on overflow.
 - **Shuffle is always on**, for question order and for options. Answers are stored and scored in the
   original option labels; only the view is relabelled A, B, C. PMLE/AIF explanations that cite "Option X"
-  are remapped to the shown letter; the DSAI decks are written never to cite a letter.
+  (or, unlike the web, "(X)" and "X (…)") are remapped to the shown letter. A review note keeps its letters and says
+  where each one moved, since a bare "A" can be the article. The DSAI decks are written never to cite a letter.
 - **Scoring:** more than one answer letter means multi-select, scored by exact set match.
 - **Doubtful questions:** `needsReview` means "do not trust this answer". Show a warning badge and, once the
   answer is revealed, the `reviewNote`. Show a `reference` as a link only if it is an absolute http(s) URL
@@ -76,8 +77,8 @@ to port.
   ids from `GetTestList`), `RenderPreview`, and `XcodeRefreshCodeIssuesInFile` for quick per-file errors.
 - Project: `StudyConsole.xcodeproj` (Xcode 27's `project.xcproj` format), scheme `StudyConsole`, app target
   `StudyConsole/`, Swift Testing target `StudyConsoleTests/` (hosted in the app, so `Bundle.main` is the app).
-  `StudyConsoleUITests/` is deliberately empty. iOS 26.0 minimum, Swift 6, default actor isolation
-  `MainActor` in the app: declare models and pure logic `nonisolated`.
+  `StudyConsoleUITests/` is deliberately empty. iOS 27.3 minimum and Swift 5 language mode, both kept on
+  purpose; default actor isolation `MainActor` in the app: declare models and pure logic `nonisolated`.
 - Folders are synchronized: every file under `StudyConsole/` and `StudyConsoleTests/` is in its target with
   no project edit, and resources land flat in the bundle root, so resource file names must be unique.
 - Run one suite: `RunSomeTests` with target `StudyConsoleTests` and id `<Suite>` (or `<Suite>/<test>()`).

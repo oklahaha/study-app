@@ -31,17 +31,24 @@ nonisolated enum Presenter {
         Hash.fnv1a(id) ^ seed
     }
 
-    private static let optionRef = try! NSRegularExpression(
-        pattern: #"\b(options?\s+)([A-E](?:\s*(?:,|and|&|or|/)\s*[A-E])*)"#, options: [.caseInsensitive])
+    /// "option B" and its lists, as on the web, plus the forms some PMLE explanations use instead: "(D)",
+    /// "(B, C)" and "B (Vertex AI)". A bracket straight after a letter or digit is maths, as in P(A).
+    private static let optionRef: NSRegularExpression = {
+        let letters = #"[A-E](?:\s*(?:,|and|&|or|/)\s*[A-E])*"#
+        return try! NSRegularExpression(
+            pattern: #"\boptions?\s+("# + letters + #")|(?<![A-Za-z0-9])\(("# + letters + #")\)"#
+                + #"|(?<![A-Za-z0-9])("# + letters + #")(?= \()"#,
+            options: [.caseInsensitive])
+    }()
 
-    /// Remaps "Option B", "options A and C", "A/B" to the shown letters in one pass, so A↔C swaps
-    /// can't collide. Bare capitals ("A model…") and lowercase letters are left alone.
+    /// Remaps "Option B", "options A and C", "A/B", "(B, C)" and "B (…)" to the shown letters in one pass, so
+    /// A↔C swaps can't collide. Other bare capitals ("A model…") and lowercase letters are left alone.
     static func remapExplanation(_ text: String, _ origToDisplay: [String: String]) -> String {
         let ns = text as NSString
         var out = ""
         var last = 0
         for match in optionRef.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
-            let letters = match.range(at: 2)
+            let letters = (1...3).map(match.range(at:)).first { $0.location != NSNotFound }!
             out += ns.substring(with: NSRange(location: last, length: letters.location - last))
             for c in ns.substring(with: letters) {
                 let s = String(c)

@@ -101,6 +101,42 @@ struct FlashcardStoreTests {
         #expect(s.counts.fresh == 5)
     }
 
+    /// The app can stay open overnight, so yesterday's leftovers must not hold back today's cards.
+    @Test func aQueueDealtOnAnEarlierDayIsDealtAgain() {
+        let s = store() // 25 new cards, 20 a day
+        for _ in 0..<19 {
+            s.reveal()
+            s.grade(.easy)
+        }
+        #expect(s.queue.count == 1)
+
+        clock.now = at(day: 16, hour: 9, minute: 0)
+        s.refill()
+        #expect(s.queue.count == 6, "a new day deals the 6 cards never seen, under a fresh limit")
+    }
+
+    /// The screen can stay open past midnight: the first grade after it deals today's queue, so coming back
+    /// to the screen doesn't deal again and drop the Undo for that grade.
+    @Test func aGradeAfterMidnightDealsTodaysQueueAndKeepsUndo() {
+        clock.now = at(day: 15, hour: 23, minute: 50)
+        let s = store()
+        clock.now = at(day: 16, hour: 0, minute: 5)
+        s.reveal()
+        s.grade(.easy)
+        s.refill() // coming back to the screen
+        #expect(s.canUndo)
+    }
+
+    /// A copied file with a repeated id must not crash the deck, and only the kept copy counts.
+    @Test func aRepeatedCardIdIsDealtOnce() throws {
+        try file.save(FlashcardSave(filter: DeckFilter(units: ["COM6001::Lecture_2"])))
+        let s = FlashcardStore(cards: cards(2) + [Fixtures.card("c1", unit: "Lecture_2")], save: file,
+                               now: { Fixtures.now }, calendar: cal)
+        #expect(s.queue.sorted() == ["c1", "c2"])
+        #expect(s.counts.total == 2)
+        #expect(s.filter.isEmpty, "a unit only the dropped copy had is pruned from the saved filter")
+    }
+
     /// Review Focus: a partial data copy must not erase scheduling history.
     @Test func orphanStatesSurvive() throws {
         let due = cal.startOfDay(for: clock.now)

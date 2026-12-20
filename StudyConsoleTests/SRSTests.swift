@@ -105,6 +105,15 @@ struct SRSTests {
         #expect(back.interval == 1)
     }
 
+    @Test("a saved state is coerced into the web's ranges, so no stored number can overflow the arithmetic")
+    func sanitizedMatchesTheWebRanges() {
+        let s = CardState(phase: .review, step: 99, ease: 1e300, reps: .max, lapses: .max).sanitized()
+        #expect(s.step == 16)
+        #expect(s.ease == 5)
+        #expect(s.reps == 1_000_000)
+        #expect(s.lapses == 1_000_000)
+    }
+
     @Test("ease never falls below the floor")
     func easeFloor() {
         var s = CardState(phase: .review, ease: SRS.minEase, interval: 5)

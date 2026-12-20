@@ -13,11 +13,9 @@ struct QuizRunTests {
     @Test func mergeOrderKeepsSavedOrderAndDealsNewKeysIn() {
         var rng = SystemRandomNumberGenerator()
         for _ in 0..<50 {
-            let order = QuizRun.mergeOrder(saved: ["3", "1", "9", "2"], bank: ["1", "2", "3", "4"], using: &rng)
-            #expect(order.sorted() == ["1", "2", "3", "4"])
-            #expect(!order.contains("9"))
-            let kept = order.filter { $0 != "4" }
-            #expect(kept == ["3", "1", "2"])
+            let order = QuizRun.mergeOrder(saved: ["3", "1", "9", "2"], bank: ["1", "2", "3", "4", "4"], using: &rng)
+            #expect(order.sorted() == ["1", "2", "3", "4", "9"], "a repeated key is dealt once")
+            #expect(order.filter { $0 != "4" } == ["3", "1", "9", "2"], "a key missing from this file keeps its place")
         }
     }
 

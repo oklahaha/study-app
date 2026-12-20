@@ -22,7 +22,9 @@ nonisolated struct FlashcardSave: Codable, Equatable, Sendable {
     private(set) var log: [String: DayLog]
 
     private var shuffleSeed: UInt32
-    private var undoSnapshot: (states: [String: CardState], log: [String: DayLog], queue: [String], note: String)?
+    private var queueDay = "" // the day the queue was dealt
+    private var undoSnapshot: (states: [String: CardState], log: [String: DayLog], queue: [String], queueDay: String,
+                               note: String)?
     private let byId: [String: Card]
     private let file: SaveFile<FlashcardSave>
     private let now: () -> Date
@@ -31,8 +33,10 @@ nonisolated struct FlashcardSave: Codable, Equatable, Sendable {
 
     init(cards: [Card], save: SaveFile<FlashcardSave>, now: @escaping () -> Date = { .now },
          calendar: Calendar = .current, onStudyAction: @escaping () -> Void = {}) {
-        self.cards = cards
-        byId = Dictionary(cards.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var seen = Set<String>()
+        let unique = cards.filter { seen.insert($0.id).inserted } // a repeated id would be dealt twice and trap the shuffle
+        self.cards = unique
+        byId = Dictionary(uniqueKeysWithValues: unique.map { ($0.id, $0) })
         file = save
         self.now = now
         self.calendar = calendar
@@ -43,10 +47,9 @@ nonisolated struct FlashcardSave: Codable, Equatable, Sendable {
         log = saved.log.mapValues { DayLog(newDone: max(0, $0.newDone), reviewsDone: max(0, $0.reviewsDone)) }
         limits = Self.clamped(saved.limits)
         // A course or unit the deck no longer has would hide cards behind a filter matching nothing.
-        filter = Deck.prune(saved.filter, courses: Deck.courses(cards),
-                            unitKeys: Deck.units(cards).map { Deck.unitKey($0.course, $0.unit) })
+        filter = Deck.prune(saved.filter, for: unique)
         shuffleSeed = saved.shuffleSeed == 0 ? .random(in: 1...UInt32.max) : saved.shuffleSeed
-        queue = build(at: now())
+        deal(at: now())
         persist()
     }
 
@@ -87,7 +90,7 @@ nonisolated struct FlashcardSave: Codable, Equatable, Sendable {
         let prev = state(of: id)
         let next = SRS.schedule(prev, grade, now: at, fuzzSeed: Hash.seedFrom(id), calendar: calendar)
         let stillLearning = next.phase == .learning || next.phase == .relearning
-        undoSnapshot = (states, log, queue,
+        undoSnapshot = (states, log, queue, queueDay,
                         "\(stillLearning ? "Back" : "Due again") in \(SRS.formatInterval(next, now: at))")
 
         states[id] = next
@@ -99,7 +102,8 @@ nonisolated struct FlashcardSave: Codable, Equatable, Sendable {
         log[key] = day
 
         queue = stillLearning ? SRS.requeue(queue, id) : queue.filter { $0 != id }
-        if queue.isEmpty { queue = build(at: at) }
+        // An empty queue, or one dealt before midnight, is dealt again for today.
+        if queue.isEmpty || queueDay != key { deal(at: at) }
         revealed = false
         persist()
         onStudyAction()
@@ -108,16 +112,20 @@ nonisolated struct FlashcardSave: Codable, Equatable, Sendable {
     /// One step back: the card returns face down, with its schedule and today's counts as they were.
     func undo() {
         guard let u = undoSnapshot else { return }
-        (states, log, queue) = (u.states, u.log, u.queue)
+        (states, log, queue, queueDay) = (u.states, u.log, u.queue, u.queueDay)
         undoSnapshot = nil
         revealed = false
         persist()
     }
 
-    /// Rebuilds an empty queue: a learning step may have elapsed, or a new day begun.
+    /// Deals the queue again when it's empty (a learning step may have come due) or was dealt on an earlier
+    /// day: the app can stay open overnight, and a new day brings new cards and fresh limits.
     func refill() {
-        guard queue.isEmpty else { return }
-        queue = build(at: now())
+        if queueDay != SRS.dayKey(now(), calendar: calendar) {
+            rebuild()
+        } else if queue.isEmpty {
+            deal(at: now())
+        }
     }
 
     func setFilter(_ f: DeckFilter) {
@@ -148,8 +156,13 @@ nonisolated struct FlashcardSave: Codable, Equatable, Sendable {
         return SRS.buildQueue(deck, states, options, now: date, calendar: calendar)
     }
 
+    private func deal(at date: Date) {
+        queue = build(at: date)
+        queueDay = SRS.dayKey(date, calendar: calendar)
+    }
+
     private func rebuild() {
-        queue = build(at: now())
+        deal(at: now())
         undoSnapshot = nil
         revealed = false
         persist()

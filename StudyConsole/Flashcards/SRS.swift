@@ -31,14 +31,14 @@ nonisolated struct CardState: Codable, Equatable, Sendable {
     var lapses = 0
     var due = Date(timeIntervalSince1970: 0)
 
-    /// Stored values coerced into range, as the web's load() does.
+    /// Stored values coerced into the ranges the web's load() uses, so no saved number can overflow.
     func sanitized() -> CardState {
         var s = self
-        s.step = max(0, step)
-        s.ease = max(SRS.minEase, ease)
+        s.step = min(16, max(0, step))
+        s.ease = min(5, max(SRS.minEase, ease))
         s.interval = min(SRS.maxInterval, max(0, interval))
-        s.reps = max(0, reps)
-        s.lapses = max(0, lapses)
+        s.reps = min(1_000_000, max(0, reps))
+        s.lapses = min(1_000_000, max(0, lapses))
         return s
     }
 }

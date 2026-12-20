@@ -13,6 +13,7 @@ struct QuizView<Item: Quizzable, Card: View, Filter: View>: View {
     @State private var showJump = false
     @State private var showReset = false
     @State private var jumpText = ""
+    @State private var opened = false
 
     init(store: QuizStore<Item>, title: String, @ViewBuilder filter: @escaping () -> Filter,
          @ViewBuilder card: @escaping (Item) -> Card) {
@@ -50,6 +51,13 @@ struct QuizView<Item: Quizzable, Card: View, Filter: View>: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            // Only a fresh visit rebuilds Wrong only; coming back from another tab or a sheet keeps the run.
+            if !opened {
+                opened = true
+                store.reopen()
+            }
+        }
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button("Map", systemImage: "square.grid.3x3") { showMap = true }

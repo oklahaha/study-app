@@ -11,7 +11,7 @@ nonisolated struct QuizFilter: Codable, Equatable, Sendable {
 /// original option labels. Keys missing from the current file are kept and ignored.
 nonisolated struct QuizSave: Codable, Equatable, Sendable {
     var version = 1
-    var order: [String] = [] // the whole bank, shuffled
+    var order: [String] = [] // the whole bank, shuffled, with keys missing from the current file kept in place
     var currentKey: String? = nil
     var answers: [String: [String]] = [:]
     var optSeed: UInt32 = 0
@@ -31,16 +31,24 @@ nonisolated enum QuizRun {
         return isCorrect(picked, answers) ? .right : .wrong
     }
 
-    /// Saved keys still in the bank keep their order; the rest drop out of the order (their answers
-    /// stay saved), and keys new to the bank are dealt in at random positions.
+    /// Saved keys keep their order, including keys this file lacks, so a fuller copy finds them in place;
+    /// keys new to the bank are dealt in at random positions, each once.
     static func mergeOrder(saved: [String], bank: [String], using rng: inout some RandomNumberGenerator) -> [String] {
-        let inBank = Set(bank)
         var seen = Set<String>()
-        var order = saved.filter { inBank.contains($0) && seen.insert($0).inserted }
-        for key in bank where !seen.contains(key) {
+        var order = saved.filter { seen.insert($0).inserted }
+        for key in bank where seen.insert(key).inserted {
             order.insert(key, at: Int.random(in: 0...order.count, using: &rng))
         }
         return order
+    }
+
+    /// Where a run picks up: at `key`, or if that has left the run (missing from this copy, or answered right
+    /// in Wrong only), at the next question after it in `order` that is still in the run.
+    static func resume(at key: String?, order: [String], run: [String]) -> Int {
+        let inRun = Set(run)
+        guard let key, let start = order.firstIndex(of: key),
+              let next = order[start...].first(where: inRun.contains) else { return 0 }
+        return run.firstIndex(of: next) ?? 0
     }
 
     /// The run: the order, narrowed by the filter's cut (nil = everything) and, in Wrong only, to wrong answers.

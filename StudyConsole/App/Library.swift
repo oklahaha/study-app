@@ -41,6 +41,7 @@ enum DSAIRoute: Hashable { case flashcards, quiz, notes, note(String) }
             let mcqs = all.filter(\.isUsable)
             return QuizStore(items: mcqs, save: SaveFile(name: "dsai-quiz"),
                              cut: { Set(Deck.filter(mcqs, $0.deck).map(\.id)) },
+                             prune: { QuizFilter(sections: $0.sections, deck: Deck.prune($0.deck, for: mcqs)) },
                              onStudyAction: { app.recordStudyAction() })
         }
         flashcards = Self.loaded(await cardFile) { [app] cards in
@@ -53,9 +54,9 @@ enum DSAIRoute: Hashable { case flashcards, quiz, notes, note(String) }
     }
 
     /// Replaces the pending reminders: one per day for two weeks while the reminder is on, none when off.
-    func rescheduleReminders() async {
+    func rescheduleReminders() {
         if let plan = Self.reminderPlan(app.settings, flashcards, now: .now) {
-            await ReminderScheduler.reschedule(plan)
+            ReminderScheduler.reschedule(plan)
         }
     }
 

@@ -67,7 +67,7 @@ struct RootView: View {
             await library.loadNotes()
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { Task { await library.rescheduleReminders() } }
+            if phase == .background { library.rescheduleReminders() }
         }
     }
 }

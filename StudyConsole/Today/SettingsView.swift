@@ -51,7 +51,7 @@ struct SettingsView: View {
         } set: { date in
             let c = Calendar.current.dateComponents([.hour, .minute], from: date)
             app.setReminder(on: true, hour: c.hour ?? 19, minute: c.minute ?? 0)
-            Task { await library.rescheduleReminders() }
+            library.rescheduleReminders()
         }
     }
 
@@ -66,6 +66,6 @@ struct SettingsView: View {
             denied = false
         }
         app.setReminder(on: allowed, hour: s.reminderHour, minute: s.reminderMinute)
-        await library.rescheduleReminders()
+        library.rescheduleReminders()
     }
 }

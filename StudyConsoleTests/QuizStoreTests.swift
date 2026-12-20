@@ -146,6 +146,39 @@ struct QuizStoreTests {
         #expect(full.bankTally.answered == 5)
     }
 
+    /// Review Focus: an incomplete copy must not scramble the run, and the full copy brings it back.
+    @Test func aPartialCopyMovesOnAndTheFullCopyRestoresTheOrder() {
+        let s = store()
+        let shuffled = s.run
+        s.go(to: 2)
+
+        let partial = store(items(5).filter { $0.key != shuffled[2] })
+        #expect(partial.current?.key == shuffled[3], "the place moves on to the next question, not back to the first")
+
+        let restored = store()
+        #expect(restored.run == shuffled, "the missing question comes back to its old place")
+    }
+
+    @Test func aRepeatedKeyCountsOnce() {
+        let s = store([Q(id: "1"), Q(id: "1"), Q(id: "2")])
+        #expect(s.items.map(\.key) == ["1", "2"])
+    }
+
+    @Test func reopeningRebuildsWrongOnly() {
+        let s = store()
+        answer(s, "1", ["B"])
+        answer(s, "2", ["B"])
+        s.setWrongOnly(true)
+        open(s, "1")
+        s.select("A")
+        s.check()
+
+        s.reopen()
+        #expect(s.run == ["2"], "a question answered right drops out when the quiz is opened again")
+        #expect(s.current?.key == "2")
+        #expect(!s.isRevealed)
+    }
+
     @Test func filterCutsTheRunAndCountsWrongWithinIt() {
         let s = store()
         answer(s, "1", ["B"])
@@ -186,10 +219,28 @@ struct QuizStoreFilterTests {
         s.setFilter(QuizFilter())
         #expect(s.pos == 3, "tapping the filter that is already on must not restart the run")
     }
+
+    @Test func aSavedUnitTheBankNoLongerHasIsDropped() throws {
+        let bank = [DeckItem(id: "1", unit: "L1"), DeckItem(id: "2", unit: "L2")]
+        try file.save(QuizSave(filter: QuizFilter(deck: DeckFilter(units: ["C1::L1", "C1::L9"]))))
+        let s = QuizStore(items: bank, save: file, cut: { Set(Deck.filter(bank, $0.deck).map(\.id)) },
+                          prune: { QuizFilter(sections: $0.sections, deck: Deck.prune($0.deck, for: bank)) })
+        #expect(s.filter.deck == DeckFilter(units: ["C1::L1"]))
+    }
 }
 
 private struct FilterItem: Quizzable {
     let id: String
+    var key: String { id }
+    var answers: [String] { ["A"] }
+    var optionLabels: [String] { ["A", "B"] }
+}
+
+private struct DeckItem: Quizzable, Filed {
+    let id: String
+    let unit: String
+    var course: String { "C1" }
+    var deck: String { "C1_\(unit)" }
     var key: String { id }
     var answers: [String] { ["A"] }
     var optionLabels: [String] { ["A", "B"] }

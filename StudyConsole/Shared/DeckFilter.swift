@@ -73,6 +73,10 @@ nonisolated enum Deck {
         DeckFilter(courses: f.courses.filter(courses.contains), units: f.units.filter(unitKeys.contains))
     }
 
+    static func prune<T: Filed>(_ f: DeckFilter, for items: [T]) -> DeckFilter {
+        prune(f, courses: courses(items), unitKeys: units(items).map { unitKey($0.course, $0.unit) })
+    }
+
     /// A filter that matches nothing falls back to everything, never an empty run.
     static func filter<T: Filed>(_ items: [T], _ f: DeckFilter) -> [T] {
         if f.isEmpty { return items }

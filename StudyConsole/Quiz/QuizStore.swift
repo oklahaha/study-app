@@ -11,7 +11,8 @@ import Observation
     private(set) var wrongOnly: Bool
     private(set) var optSeed: UInt32
 
-    private var order: [String]
+    private var order: [String] // the bank's keys in the saved shuffle
+    private var savedOrder: [String] // `order` with the keys this file lacks still in place
     private var answers: [String: [String]] // keeps keys missing from `items`
     private var checkedThisRun: Set<String> = [] // Wrong only shows each question fresh until checked
     private let byKey: [String: Item]
@@ -20,22 +21,27 @@ import Observation
     private let onStudyAction: () -> Void
 
     init(items: [Item], save: SaveFile<QuizSave>, cut: @escaping (QuizFilter) -> Set<String>?,
-         onStudyAction: @escaping () -> Void = {}) {
-        self.items = items
-        byKey = Dictionary(items.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+         prune: (QuizFilter) -> QuizFilter = { $0 }, onStudyAction: @escaping () -> Void = {}) {
+        var seen = Set<String>()
+        let unique = items.filter { seen.insert($0.key).inserted } // a repeated key would count twice
+        self.items = unique
+        byKey = Dictionary(uniqueKeysWithValues: unique.map { ($0.key, $0) })
         file = save
         self.cut = cut
         self.onStudyAction = onStudyAction
 
         let saved = save.load() ?? QuizSave()
         var rng = SystemRandomNumberGenerator()
-        order = QuizRun.mergeOrder(saved: saved.order, bank: items.map(\.key), using: &rng)
+        let bank = unique.map(\.key)
+        let merged = QuizRun.mergeOrder(saved: saved.order, bank: bank, using: &rng)
+        savedOrder = merged
+        order = merged.filter(Set(bank).contains)
         answers = saved.answers
         optSeed = saved.optSeed == 0 ? .random(in: 1...UInt32.max) : saved.optSeed
-        filter = saved.filter
+        filter = prune(saved.filter)
         wrongOnly = saved.wrongOnly
         rebuild()
-        pos = saved.currentKey.flatMap(run.firstIndex(of:)) ?? 0
+        pos = QuizRun.resume(at: saved.currentKey, order: savedOrder, run: run)
         persist()
     }
 
@@ -107,6 +113,16 @@ import Observation
         restart()
     }
 
+    /// Opening the quiz again rebuilds a Wrong only run, so questions answered right since drop out.
+    func reopen() {
+        guard wrongOnly else { return }
+        let key = current?.key
+        rebuild()
+        pos = QuizRun.resume(at: key, order: order, run: run)
+        pending = []
+        persist()
+    }
+
     func setWrongOnly(_ on: Bool) {
         wrongOnly = on
         restart()
@@ -117,6 +133,7 @@ import Observation
         answers = [:]
         var rng = SystemRandomNumberGenerator()
         order = QuizRun.mergeOrder(saved: [], bank: items.map(\.key), using: &rng)
+        savedOrder = order
         optSeed = .random(in: 1...UInt32.max)
         wrongOnly = false
         restart()
@@ -136,7 +153,7 @@ import Observation
 
     private func persist() {
         // shortcut: a failed write is dropped silently; surface it if progress ever goes missing.
-        try? file.save(QuizSave(order: order, currentKey: current?.key, answers: answers, optSeed: optSeed,
+        try? file.save(QuizSave(order: savedOrder, currentKey: current?.key, answers: answers, optSeed: optSeed,
                                 filter: filter, wrongOnly: wrongOnly))
     }
 }

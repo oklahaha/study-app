@@ -20,6 +20,21 @@ struct PresenterTests {
         #expect(shown(Presenter.shuffle(labels: abcd, key: Presenter.mcqKey(id: "1d3ff32acfbf", seed: 99))) == "ADCB")
     }
 
+    @Test func remapsLettersInParentheses() {
+        let map = ["A": "B", "B": "D", "C": "A", "D": "C"]
+        #expect(Presenter.remapExplanation("Accuracy (C) misleads, precision (B, D) alone falls short, and dropping it (A) loses signal.", map)
+                == "Accuracy (A) misleads, precision (D, C) alone falls short, and dropping it (B) loses signal.")
+        #expect(Presenter.remapExplanation("(a) and (AI) stay.", map) == "(a) and (AI) stay.")
+        #expect(Presenter.remapExplanation("P(A) = 0.8 and f(B) are maths.", map) == "P(A) = 0.8 and f(B) are maths.")
+    }
+
+    @Test func remapsLettersBeforeABracket() {
+        let map = ["A": "B", "B": "D", "C": "A", "D": "C"]
+        #expect(Presenter.remapExplanation("The official answer is B (Vertex AI); the vote favored C (AutoML), not (D).", map)
+                == "The official answer is D (Vertex AI); the vote favored A (AutoML), not (C).")
+        #expect(Presenter.remapExplanation("為什麼不選 A / B (Batching 參數)：", map) == "為什麼不選 B / D (Batching 參數)：")
+    }
+
     @Test func remapLeavesBareLettersAndLowercaseAlone() {
         #expect(Presenter.remapExplanation("A model is best. option a stays.", ["A": "C"]) == "A model is best. option a stays.")
     }

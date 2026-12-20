@@ -12,10 +12,8 @@ struct DSAIView: View {
             NavigationLink(value: DSAIRoute.quiz) {
                 row("Quiz", systemImage: "checklist", detail: detail(library.dsaiQuiz) { "\($0.items.count) questions" })
             }
-            if case .ready(let notes) = library.notes {
-                NavigationLink(value: DSAIRoute.notes) {
-                    row("Notes", systemImage: "book", detail: "\(notes.count) lectures")
-                }
+            NavigationLink(value: DSAIRoute.notes) {
+                row("Notes", systemImage: "book", detail: detail(library.notes) { "\($0.count) lectures" })
             }
         }
         .navigationTitle("DSAI")

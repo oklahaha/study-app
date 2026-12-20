@@ -117,7 +117,7 @@ struct ExamCardView: View {
                 Link(url.absoluteString, destination: url).font(.footnote)
             }
             if question.needsReview {
-                reviewNote
+                reviewNote(shuffle)
             }
         }
         .textSelection(.enabled)
@@ -126,8 +126,13 @@ struct ExamCardView: View {
         .background(.fill.quinary, in: .rect(cornerRadius: 12))
     }
 
-    private var reviewNote: some View {
-        VStack(alignment: .leading, spacing: 4) {
+    private func reviewNote(_ shuffle: Shuffle) -> some View {
+        // Notes name the original letters, and a letter can't always be told from a word ("A cache…"),
+        // so the note stays as written and says where its letters went.
+        let moved = question.optionLabels.compactMap { label in
+            shuffle.origToDisplay[label].flatMap { $0 == label ? nil : "\(label) is now \($0)" }
+        }
+        return VStack(alignment: .leading, spacing: 4) {
             Label {
                 Text("Don't trust this answer yet")
             } icon: {
@@ -136,6 +141,10 @@ struct ExamCardView: View {
             .font(.subheadline.weight(.semibold))
             Text(question.reviewNote ?? "Auto-extracted with possible defects: \(question.flags.joined(separator: ", ")).")
                 .font(.footnote)
+            if question.reviewNote != nil && !moved.isEmpty {
+                Text("Letters in this note are the original ones: \(moved.joined(separator: ", ")).")
+                    .font(.footnote.italic())
+            }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)

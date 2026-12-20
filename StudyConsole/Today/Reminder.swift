@@ -39,11 +39,11 @@ enum ReminderScheduler {
         await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
     }
 
-    /// Replaces every pending reminder with `plan`.
-    static func reschedule(_ plan: [ReminderPlanItem], calendar: Calendar = .current) async {
+    /// Replaces every pending reminder (the only notifications the app schedules) with `plan`. It never
+    /// suspends, so overlapping calls can't interleave: the center applies them in call order, and the last wins.
+    static func reschedule(_ plan: [ReminderPlanItem], calendar: Calendar = .current) {
         let center = UNUserNotificationCenter.current()
-        let pending = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix("reminder-") }
-        center.removePendingNotificationRequests(withIdentifiers: pending)
+        center.removeAllPendingNotificationRequests()
         for item in plan {
             let content = UNMutableNotificationContent()
             content.title = "Study Console"
@@ -53,7 +53,7 @@ enum ReminderScheduler {
             let request = UNNotificationRequest(identifier: "reminder-\(SRS.dayKey(item.fireDate, calendar: calendar))",
                                                 content: content,
                                                 trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false))
-            try? await center.add(request)
+            center.add(request)
         }
     }
 }
