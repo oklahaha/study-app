@@ -18,6 +18,7 @@ enum DSAIRoute: Hashable { case flashcards, quiz, notes, note(String) }
     private(set) var dsaiQuiz: Loaded<QuizStore<Mcq>> = .loading
     private(set) var flashcards: Loaded<FlashcardStore> = .loading
     private(set) var notes: Loaded<[Note]> = .loading
+    private(set) var searchIndex: SearchEngine?
     let mockHistory: MockHistoryStore
     /// A restore failed and couldn't be undone: the app shows only the retry screen, so nothing is saved
     /// over files the next undo will put back.
@@ -41,8 +42,8 @@ enum DSAIRoute: Hashable { case flashcards, quiz, notes, note(String) }
         async let mcqFile = Self.decode([Mcq].self, "dsai-questions.json")
         async let cardFile = Self.decode([Card].self, "cards.json")
 
-        pmle = examStore(await pmleFile, .pmle, bookmarkKind: .pmle)
-        aif = examStore(await aifFile, .aif, bookmarkKind: .aif)
+        pmle = examStore(await pmleFile, .pmle)
+        aif = examStore(await aifFile, .aif)
         dsaiQuiz = Self.loaded(await mcqFile) { [app] all in
             let mcqs = all.filter(\.isUsable)
             return QuizStore(items: mcqs, save: SaveFile(name: Self.dsaiQuizSave),
@@ -67,6 +68,13 @@ enum DSAIRoute: Hashable { case flashcards, quiz, notes, note(String) }
         guard !notesStarted else { return }
         notesStarted = true
         notes = Self.loaded(await Self.decode([Note].self, "notes.json")) { $0 }
+        // RootView loads study banks first. Reuse this immutable index for every search sheet.
+        let pages = if case .ready(let v) = notes { v } else { [Note]() }
+        let cards = if case .ready(let v) = flashcards { v.cards } else { [Card]() }
+        let mcqs = if case .ready(let v) = dsaiQuiz { v.items } else { [Mcq]() }
+        let google = if case .ready(let v) = pmle { v.items } else { [ExamQuestion]() }
+        let aws = if case .ready(let v) = aif { v.items } else { [ExamQuestion]() }
+        searchIndex = await SearchEngine.build(notes: pages, cards: cards, mcqs: mcqs, pmle: google, aif: aws)
     }
 
     /// Replaces the pending reminders: one per day for two weeks while the reminder is on, none when off.
@@ -91,22 +99,26 @@ enum DSAIRoute: Hashable { case flashcards, quiz, notes, note(String) }
         app.selectedTab = .dsai
     }
 
-    func practiceFlashcards(for note: Note) {
-        if case .ready(let store) = flashcards {
-            store.setBookmarkedOnly(false)
-            store.setFilter(DSAILink.filter(for: note, in: store.cards))
-        }
+    /// Keep the originating study screen alive, including pending picks and revealed cards.
+    func openStudyNote(slug: String) {
+        guard app.dsaiPath.last == .quiz || app.dsaiPath.last == .flashcards else { return }
+        app.dsaiPath.append(.note(slug))
+    }
+
+    func practiceFlashcards(_ filter: DeckFilter) {
+        guard case .ready(let store) = flashcards, !filter.isEmpty else { return }
+        store.setBookmarkedOnly(false)
+        store.setFilter(filter)
         app.dsaiPath = [.flashcards]
         app.selectedTab = .dsai
     }
 
-    func practiceQuiz(for note: Note) {
-        if case .ready(let store) = dsaiQuiz {
-            store.setWrongOnly(false)
-            store.setUnansweredOnly(false)
-            store.setBookmarkedOnly(false)
-            store.setFilter(QuizFilter(deck: DSAILink.filter(for: note, in: store.items)))
-        }
+    func practiceQuiz(_ filter: DeckFilter) {
+        guard case .ready(let store) = dsaiQuiz, !filter.isEmpty else { return }
+        store.setWrongOnly(false)
+        store.setUnansweredOnly(false)
+        store.setBookmarkedOnly(false)
+        store.setFilter(QuizFilter(deck: filter))
         app.dsaiPath = [.quiz]
         app.selectedTab = .dsai
     }
@@ -217,7 +229,8 @@ enum DSAIRoute: Hashable { case flashcards, quiz, notes, note(String) }
             discardStaged()
             do {
                 for s in swaps.prefix(swapped).reversed() { try SaveSwap.rollback(s.live, hadFile: s.hadFile) }
-                try? FileManager.default.removeItem(at: journalFile.url)
+                // A surviving journal would roll back subsequent study on the next launch.
+                try FileManager.default.removeItem(at: journalFile.url)
             } catch {
                 restoreInterrupted = true // the kept journal is retried from the recovery screen
                 throw BackupError.restoreInterrupted
@@ -237,15 +250,14 @@ enum DSAIRoute: Hashable { case flashcards, quiz, notes, note(String) }
 
     // MARK: - Helpers
 
-    private func examStore(_ file: Result<[ExamQuestion], ContentError>, _ bank: ExamBank,
-                           bookmarkKind: BookmarkKind) -> Loaded<QuizStore<ExamQuestion>> {
+    private func examStore(_ file: Result<[ExamQuestion], ContentError>, _ bank: ExamBank) -> Loaded<QuizStore<ExamQuestion>> {
         Self.loaded(file) { [app] all in
             let questions = all.filter(\.isUsable)
             let validDomainIds = Set(bank.domains.map(\.id))
             return QuizStore(items: questions, save: SaveFile(name: bank.saveName),
                              cut: { Sections.cut(questions, sections: $0.sections) },
                              prune: { QuizFilter(sections: $0.sections.filter(validDomainIds.contains), deck: $0.deck) },
-                             isBookmarked: { app.isBookmarked(bookmarkKind, key: $0) },
+                             isBookmarked: { app.isBookmarked(bank.bookmarkKind, key: $0) },
                              needsReview: \.needsReview,
                              onStudyAction: { app.recordStudyAction() })
         }

@@ -21,13 +21,19 @@ nonisolated struct ExamReadiness: Equatable, Sendable {
     let weightedPercent: Int?
     let domains: [DomainReadiness]
 
-    /// Answered domains scoring below `passMark`, prioritized by real exam weight descending.
-    var weakDomainIds: [Int] {
-        domains
-            .filter { ($0.percent ?? passMark) < passMark }
-            .sorted { $0.weight != $1.weight ? $0.weight > $1.weight : ($0.percent ?? 0) < ($1.percent ?? 0) }
-            .map(\.domainId)
+    var attemptedSections: Int { domains.count { $0.answered > 0 } }
+    var unattemptedDomainIds: [Int] {
+        domains.filter { $0.answered == 0 && $0.total > 0 }.map(\.domainId)
     }
+
+    /// Wait for enough practice in each section before recommending a drill.
+    var weakDomains: [DomainReadiness] {
+        domains
+            .filter { $0.answered >= 5 && ($0.percent ?? passMark) < passMark }
+            .sorted { $0.weight != $1.weight ? $0.weight > $1.weight : ($0.percent ?? 0) < ($1.percent ?? 0) }
+    }
+
+    var weakDomainIds: [Int] { weakDomains.map(\.domainId) }
 }
 
 nonisolated struct SRSMaturity: Equatable, Sendable {

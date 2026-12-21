@@ -73,20 +73,25 @@ struct FlashcardsView: View {
         .task(id: store.queue.isEmpty) {
             while store.queue.isEmpty && !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))
+                guard !Task.isCancelled else { return }
                 store.refill()
             }
         }
     }
 
     private var header: some View {
-        let c = store.counts
-        return HStack(alignment: .firstTextBaseline) {
-            Text("\(store.queue.count) in queue").font(.headline.monospacedDigit())
-            Spacer()
-            Text("Due \(c.due) · New \(c.fresh) · Learning \(c.learning)")
+        let c = store.queueCounts
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+        return layout {
+            Text("\(c.total) in queue").font(.headline.monospacedDigit())
+            if !dynamicTypeSize.isAccessibilitySize { Spacer() }
+            Text(c.queueSummary)
                 .font(.subheadline.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 
@@ -116,7 +121,7 @@ struct FlashcardsView: View {
                 Spacer()
                 if let relatedNote {
                     Button {
-                        library.openNote(slug: relatedNote.slug)
+                        library.openStudyNote(slug: relatedNote.slug)
                     } label: {
                         Label("Notes", systemImage: "book")
                             .font(.footnote)
@@ -125,17 +130,27 @@ struct FlashcardsView: View {
                     .controlSize(.mini)
                 }
             }
-            RichText(card.front, style: .title3)
-            if store.revealed {
-                Divider()
-                RichText(card.back)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
-            } else {
-                Spacer(minLength: 24)
-                Text("Tap card to reveal")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                    .frame(maxWidth: .infinity, alignment: .center)
+            VStack(alignment: .leading, spacing: 12) {
+                RichText(card.front, style: .title3)
+                if store.revealed {
+                    Divider()
+                    RichText(card.back)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                } else {
+                    Spacer(minLength: 24)
+                    Text("Tap card to reveal")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
+            .onTapGesture {
+                if !store.revealed {
+                    Haptics.reveal()
+                    store.reveal()
+                }
             }
         }
         .padding()
@@ -143,21 +158,13 @@ struct FlashcardsView: View {
         .background(.fill.quinary, in: .rect(cornerRadius: 16))
         .contentShape(.rect)
         .animation(.easeInOut(duration: 0.18), value: store.revealed)
-        .onTapGesture {
-            if !store.revealed {
-                Haptics.reveal()
-                store.reveal()
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(store.revealed ? [] : .isButton)
-        .accessibilityHint(store.revealed ? "" : "Shows the answer")
     }
 
     private var controls: some View {
         VStack(spacing: 10) {
             undoRow
             if store.revealed {
+                let previews = store.previews
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8),
                                          count: dynamicTypeSize.isAccessibilitySize ? 2 : 4), spacing: 8) {
                     ForEach(Grade.allCases, id: \.self) { grade in
@@ -167,7 +174,7 @@ struct FlashcardsView: View {
                         } label: {
                             VStack(spacing: 2) {
                                 Text(grade.label).font(.headline)
-                                Text(store.previews[grade] ?? "").font(.caption.monospacedDigit())
+                                Text(previews[grade] ?? "").font(.caption.monospacedDigit())
                             }
                             .frame(maxWidth: .infinity)
                         }
@@ -175,7 +182,7 @@ struct FlashcardsView: View {
                         Group {
                             if grade == .good { button.buttonStyle(.borderedProminent) } else { button.buttonStyle(.bordered) }
                         }
-                        .accessibilityLabel("\(grade.label), \(store.previews[grade] ?? "")")
+                        .accessibilityLabel("\(grade.label), \(previews[grade] ?? "")")
                     }
                 }
             } else {
@@ -242,6 +249,16 @@ struct FlashcardsView: View {
                     .buttonStyle(.borderedProminent)
             }
         }
+    }
+}
+
+extension UnitCounts {
+    var queueSummary: String {
+        var parts: [String] = []
+        if due > 0 { parts.append("\(due.formatted()) due") }
+        if fresh > 0 { parts.append("\(fresh.formatted()) new") }
+        if learning > 0 { parts.append("\(learning.formatted()) in learning") }
+        return parts.joined(separator: " · ")
     }
 }
 

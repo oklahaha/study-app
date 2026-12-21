@@ -28,6 +28,24 @@ struct FlashcardStoreTests {
         #expect(store().queue.count == 20)
     }
 
+    @Test func queueBreakdownRespectsCapsAndIncludesRequeuedCards() throws {
+        try file.save(FlashcardSave(states: ["c1": CardState(phase: .review), "c2": CardState(phase: .review)],
+                                    limits: Limits(newPerDay: 2, reviewPerDay: 1)))
+        let s = store()
+        #expect(s.queueCounts == UnitCounts(due: 1, learning: 0, fresh: 2, total: 3))
+        s.reveal()
+        s.grade(.again)
+        #expect(s.queueCounts == UnitCounts(due: 0, learning: 1, fresh: 2, total: 3))
+        s.undo()
+        #expect(s.queueCounts == UnitCounts(due: 1, learning: 0, fresh: 2, total: 3))
+    }
+
+    @Test func futureReviewIsAvailableAtLocalMidnightEvenAfterTimeZoneChange() throws {
+        try file.save(FlashcardSave(states: ["c1": CardState(phase: .review, due: at(day: 18, hour: 7, minute: 0))]))
+        let s = store(1)
+        #expect(s.nextDue == at(day: 18, hour: 0, minute: 0))
+    }
+
     @Test func gradeGoodRequeuesAndLogs() {
         var actions = 0
         let s = store { actions += 1 }

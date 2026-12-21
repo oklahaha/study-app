@@ -73,13 +73,8 @@ struct NoteReaderView: View {
                         Button("Find in lecture", systemImage: "magnifyingglass") {
                             showFind = true
                         }
-                        Menu("Practice this lecture", systemImage: "bolt") {
-                            Button("Flashcards", systemImage: "rectangle.stack") {
-                                library.practiceFlashcards(for: note)
-                            }
-                            Button("DSAI Quiz", systemImage: "checklist") {
-                                library.practiceQuiz(for: note)
-                            }
+                        Menu("Practice", systemImage: "bolt") {
+                            practiceOptions
                         }
                         Menu("Text size", systemImage: "textformat.size") {
                             ForEach(Self.fontScales, id: \.value) { option in
@@ -141,6 +136,27 @@ struct NoteReaderView: View {
                         arguments: ["scale": scale])
                 }
             }
+    }
+
+    @ViewBuilder private var practiceOptions: some View {
+        if case .ready(let store) = library.flashcards {
+            practiceButton("Flashcards", filter: DSAILink.filter(for: note, in: store.cards),
+                           action: library.practiceFlashcards)
+        } else {
+            Button("Flashcards unavailable") {}.disabled(true)
+        }
+        if case .ready(let store) = library.dsaiQuiz {
+            practiceButton("DSAI quiz", filter: DSAILink.filter(for: note, in: store.items),
+                           action: library.practiceQuiz)
+        } else {
+            Button("DSAI quiz unavailable") {}.disabled(true)
+        }
+    }
+
+    private func practiceButton(_ title: String, filter: DeckFilter, action: @escaping (DeckFilter) -> Void) -> some View {
+        let scope = filter.isEmpty ? "Unavailable" : filter.units.isEmpty ? "Whole course" : "This lecture"
+        return Button("\(title) · \(scope)") { action(filter) }
+            .disabled(filter.isEmpty)
     }
 
     private func applyAppearance(_ scheme: ColorScheme?) async {

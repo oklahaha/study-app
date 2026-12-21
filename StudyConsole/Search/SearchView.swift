@@ -11,12 +11,6 @@ struct SearchView: View {
     @State private var searching = false
     @State private var previewCard: Card?
 
-    /// Which sources have loaded, as a string for the search task's id.
-    private var loadedSources: String {
-        func ready<T>(_ state: Loaded<T>) -> String { if case .ready = state { "1" } else { "0" } }
-        return ready(library.notes) + ready(library.flashcards) + ready(library.dsaiQuiz) + ready(library.pmle) + ready(library.aif)
-    }
-
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
@@ -35,6 +29,7 @@ struct SearchView: View {
                                     .foregroundStyle(scope == item ? .white : .primary)
                             }
                             .buttonStyle(.plain)
+                            .accessibilityAddTraits(scope == item ? .isSelected : [])
                         }
                     }
                     .padding(.horizontal)
@@ -75,7 +70,9 @@ struct SearchView: View {
                     if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         ContentUnavailableView("Search everything offline", systemImage: "magnifyingglass",
                                                description: Text("Find lectures, flashcards, DSAI questions, or exam questions by keyword or #ID."))
-                    } else if !searching && results.isEmpty {
+                    } else if searching && results.isEmpty {
+                        ProgressView(library.searchIndex == nil ? "Preparing offline search…" : "Searching…")
+                    } else if results.isEmpty {
                         ContentUnavailableView.search(text: query)
                     }
                 }
@@ -89,8 +86,7 @@ struct SearchView: View {
                     Button("Done") { dismiss() }
                 }
             }
-            // Loading state is part of the id, so a query typed before the content loads runs again once it has.
-            .task(id: "\(scope.rawValue)|\(query)|\(loadedSources)") {
+            .task(id: "\(scope.rawValue)|\(query)|\(library.searchIndex != nil)") {
                 let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !q.isEmpty else {
                     results = []
@@ -98,17 +94,11 @@ struct SearchView: View {
                     return
                 }
                 searching = true
+                guard let index = library.searchIndex else { return }
                 try? await Task.sleep(for: .milliseconds(120))
                 guard !Task.isCancelled else { return }
 
-                let notes: [Note] = if case .ready(let v) = library.notes { v } else { [] }
-                let cards: [Card] = if case .ready(let v) = library.flashcards { v.cards } else { [] }
-                let mcqs: [Mcq] = if case .ready(let v) = library.dsaiQuiz { v.items } else { [] }
-                let pmle: [ExamQuestion] = if case .ready(let v) = library.pmle { v.items } else { [] }
-                let aif: [ExamQuestion] = if case .ready(let v) = library.aif { v.items } else { [] }
-
-                let found = await SearchEngine.searchAsync(query: q, scope: scope, notes: notes,
-                                                           cards: cards, mcqs: mcqs, pmle: pmle, aif: aif)
+                let found = await index.searchAsync(query: q, scope: scope)
                 guard !Task.isCancelled else { return }
                 results = found
                 searching = false

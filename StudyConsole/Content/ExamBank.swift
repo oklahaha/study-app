@@ -16,11 +16,12 @@ nonisolated struct ExamBank: Sendable {
     let subtitle: String
     let file: String
     let saveName: String
+    let bookmarkKind: BookmarkKind
     let domains: [Domain]
 
     static let pmle = ExamBank(
         code: "PMLE", title: "Professional ML Engineer", subtitle: "Google Cloud certification",
-        file: "questions.json", saveName: "pmle-practice",
+        file: "questions.json", saveName: "pmle-practice", bookmarkKind: .pmle,
         domains: [
             Domain(id: 1, name: "Low-code", title: "Architecting low-code AI solutions", weight: 13,
                    blurb: "BigQuery ML, AutoML, pre-trained AI APIs, Model Garden."),
@@ -38,7 +39,7 @@ nonisolated struct ExamBank: Sendable {
 
     static let aif = ExamBank(
         code: "AWS", title: "AI Practitioner", subtitle: "AWS Certified AI Practitioner (AIF-C01)",
-        file: "aif-questions.json", saveName: "aif-practice",
+        file: "aif-questions.json", saveName: "aif-practice", bookmarkKind: .aif,
         domains: [
             Domain(id: 1, name: "AI & ML", title: "Fundamentals of AI and ML", weight: 20,
                    blurb: "Learning types, use cases, AWS AI services, the ML lifecycle, model metrics."),

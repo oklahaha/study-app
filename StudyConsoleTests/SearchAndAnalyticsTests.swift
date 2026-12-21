@@ -17,18 +17,45 @@ struct SearchAndAnalyticsTests {
                                 domain: 4, explanation: "Vertex scales", reference: nil, needsReview: false,
                                 flags: [], source: nil, reviewNote: nil)
 
-        let idHits = SearchEngine.search(query: "#237", scope: .all, notes: [note], cards: [card], mcqs: [mcq], pmle: [exam], aif: [])
+        let index = SearchEngine(notes: [note], cards: [card], mcqs: [mcq], pmle: [exam], aif: [])
+        let idHits = index.search(query: "#237", scope: .all)
         #expect(idHits.first?.kind == .pmle(key: "237"))
         #expect(idHits.first?.score == 100)
 
-        let textHits = SearchEngine.search(query: "mapreduce", scope: .all, notes: [note], cards: [card], mcqs: [mcq], pmle: [exam], aif: [])
+        let textHits = index.search(query: "mapreduce", scope: .all)
         #expect(Set(textHits.map(\.kind)) == [.note(slug: "COM6001-w1"), .dsaiQuiz(id: "m1")])
 
-        let scoped = SearchEngine.search(query: "mahalanobis", scope: .notes, notes: [note], cards: [card], mcqs: [mcq], pmle: [exam], aif: [])
+        let scoped = index.search(query: "mahalanobis", scope: .notes)
         #expect(scoped.isEmpty)
+        #expect(index.search(query: "mApReDuce", scope: .all) == textHits)
+        #expect(index.search(query: "Vertex scales", scope: .pmle).first?.snippet == "Vertex scales")
+        #expect(index.search(query: "mahalanobis covariance", scope: .flashcards).first?.score == 55)
+        #expect(index.search(query: "mapreduce", scope: .all, limit: 1) == Array(textHits.prefix(1)))
+        #expect(index.search(query: "mapreduce", scope: .all, limit: 0).isEmpty)
     }
 
-    @Test func examReadinessWeightsDomainsAndPrioritizesWeakHighWeightOnes() {
+    @Test func indexedSearchKeepsUnicodeHeadingsMarkupAndIdenticalExamIDsSeparate() async {
+        let note = Note(slug: "n", course: "X", courseTitle: "Stats", unitLabel: "Week 2", title: "資料",
+                        meta: "", headings: [NoteHeading(id: "h", text: "分佈")], html: "<p>樣本 &amp; variance</p>")
+        let exam = Fixtures.examQuestion(31, domain: 1)
+        let index = await SearchEngine.build(notes: [note], cards: [], mcqs: [], pmle: [exam], aif: [exam])
+        let exact = await index.searchAsync(query: "#31", scope: .all)
+        #expect(Set(exact.map(\.kind)) == [.aif(key: "31"), .pmle(key: "31")])
+        #expect(index.search(query: "分佈 stats", scope: .notes).first?.score == 75)
+        #expect(index.search(query: "樣本", scope: .notes).first?.snippet == "樣本 & variance")
+        #expect(index.search(query: "31", scope: .aif).first?.kind == .aif(key: "31"))
+    }
+
+    @Test func coverageDistinguishesPerfectPartialAccuracyFromCompleteCoverage() {
+        let qs = [Fixtures.examQuestion(1, domain: 1), Fixtures.examQuestion(2, domain: 3)]
+        let r = StudyAnalytics.examReadiness(bank: .pmle, questions: qs) { $0 == "1" ? .right : .unanswered }
+        #expect(r.attemptedSections == 1)
+        #expect(r.weightedPercent == 100)
+        #expect(r.unattemptedDomainIds == [3], "missing sections cannot be offered for practice")
+        #expect(r.weakDomainIds.isEmpty)
+    }
+
+    @Test func examReadinessWeightsSmallSamplesWithoutRecommendingADrill() {
         let qs = [
             ExamQuestion(id: 1, question: "Q1", options: [], answers: ["A"], domain: 3, explanation: "", reference: nil, needsReview: false, flags: [], source: nil, reviewNote: nil), // weight 28
             ExamQuestion(id: 2, question: "Q2", options: [], answers: ["A"], domain: 4, explanation: "", reference: nil, needsReview: false, flags: [], source: nil, reviewNote: nil), // weight 14
@@ -40,7 +67,24 @@ struct SearchAndAnalyticsTests {
         let r = StudyAnalytics.examReadiness(bank: .aif, questions: qs) { outcomes[$0] ?? .unanswered }
         #expect(r.rawPercent == 67)
         #expect(r.weightedPercent == 33)
-        #expect(r.weakDomainIds == [3])
+        #expect(r.weakDomainIds.isEmpty)
+    }
+
+    @Test func drillsRequireFiveAnswersPerSectionAndPrioritizeExamWeight() {
+        let qs = (1...20).map { Fixtures.examQuestion($0, domain: $0 <= 5 ? 4 : $0 <= 10 ? 3 : 1) }
+        let r = StudyAnalytics.examReadiness(bank: .aif, questions: qs) { key in
+            switch Int(key)! {
+            case 1...4: .wrong
+            case 5: .unanswered
+            case 6...8, 11...17: .right
+            default: .wrong
+            }
+        }
+        #expect(r.weakDomainIds == [3], "four answers and exactly 70% are both excluded")
+        #expect(r.weakDomains.first?.answered == 5)
+        #expect(r.weakDomains.first?.percent == 60)
+        let allWrong = StudyAnalytics.examReadiness(bank: .aif, questions: qs) { _ in .wrong }
+        #expect(allWrong.weakDomainIds == [3, 1, 4])
     }
 
     @Test func srsMaturityForecastAndLeeches() {

@@ -115,7 +115,7 @@ private struct DSAIQuizContent: View {
                 ?? Deck.unitLabel(course: question.course, unit: question.unit, decks: [question.deck])
             let note = DSAILink.note(forCourse: question.course, unit: question.unit, in: notes)
             McqCardView(question: question, store: store, unitLabel: label, relatedNote: note) { slug in
-                library.openNote(slug: slug)
+                library.openStudyNote(slug: slug)
             }
         }
     }

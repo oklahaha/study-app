@@ -118,6 +118,20 @@ nonisolated struct UnitCounts: Equatable, Sendable {
         SRS.counts(activeDeck, states, now: date, calendar: calendar)
     }
 
+    /// The actual deal respects daily limits and includes learning cards requeued
+    /// before their next step. The full deck's counts can be much larger.
+    var queueCounts: UnitCounts {
+        var counts = UnitCounts(total: queue.count)
+        for id in queue {
+            switch state(of: id).phase {
+            case .new: counts.fresh += 1
+            case .review: counts.due += 1
+            case .learning, .relearning: counts.learning += 1
+            }
+        }
+        return counts
+    }
+
     var filterDescription: String? {
         Deck.describe(filter, unitLabels: unitLabels)
     }
@@ -187,7 +201,7 @@ nonisolated struct UnitCounts: Equatable, Sendable {
                 if s.due < dayAfterTomorrow {
                     hasReviewByTomorrow = true
                 } else if earliestFutureReview == nil || s.due < earliestFutureReview! {
-                    earliestFutureReview = s.due
+                    earliestFutureReview = calendar.startOfDay(for: s.due)
                 }
             }
         }
@@ -242,6 +256,7 @@ nonisolated struct UnitCounts: Equatable, Sendable {
         (states, log, queue, queueDay) = (u.states, u.log, u.queue, u.queueDay)
         undoSnapshot = nil
         revealed = false
+        refill() // midnight or a bookmark change can invalidate the restored deal
         persist()
         onUndoStudyAction(u.gradedAt)
     }

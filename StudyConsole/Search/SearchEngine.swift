@@ -49,7 +49,7 @@ nonisolated struct SearchHit: Identifiable, Equatable, Sendable {
 }
 
 /// Offline full-text search across notes, flashcards, DSAI MCQs, and both certification banks.
-nonisolated enum SearchEngine {
+nonisolated struct SearchEngine: Sendable {
     private static let htmlTagRegex = try! NSRegularExpression(pattern: #"<[^>]+>"#)
     private static let whitespaceRegex = try! NSRegularExpression(pattern: #"\s+"#)
 
@@ -65,145 +65,131 @@ nonisolated enum SearchEngine {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    @concurrent static func searchAsync(query: String, scope: SearchScope, notes: [Note], cards: [Card],
-                                        mcqs: [Mcq], pmle: [ExamQuestion], aif: [ExamQuestion],
-                                        limit: Int = 60) async -> [SearchHit] {
-        search(query: query, scope: scope, notes: notes, cards: cards, mcqs: mcqs, pmle: pmle, aif: aif, limit: limit)
+    /// All expensive text extraction is shared across searches. Only the visible
+    /// results need to locate an excerpt in the original, mixed-case text.
+    private struct Entry: Sendable {
+        let id: String
+        let kind: SearchHitKind
+        let scope: SearchScope
+        let title: String
+        let subtitle: String
+        let primary: String
+        let full: String
+        let detail: String
+        var headings: String?
+        var headingSearch: String?
+        var examID: String?
+        var explanation: String?
+
+        func score(terms: [String], idLookup: String?) -> Int? {
+            if let examID, examID == idLookup { return 100 }
+            if SearchEngine.matchesAll(terms, in: primary) {
+                switch kind {
+                case .note: return 90
+                case .flashcard: return 80
+                case .dsaiQuiz: return 78
+                case .pmle, .aif: return 76
+                }
+            }
+            if let headingSearch, SearchEngine.matchesAll(terms, in: headingSearch) { return 75 }
+            guard SearchEngine.matchesAll(terms, in: full) else { return nil }
+            switch kind {
+            case .note: return 50
+            case .flashcard: return 55
+            case .dsaiQuiz: return 52
+            case .pmle, .aif: return 48
+            }
+        }
+
+        func hit(score: Int, term: String) -> SearchHit {
+            func snippet(_ text: String) -> String? { SearchEngine.excerpt(around: term, in: text) }
+            let preview: String?
+            switch kind {
+            case .note:
+                preview = score == 90 ? nil : snippet(score == 75 ? headings ?? "" : detail)
+            case .flashcard:
+                preview = (score == 80 ? nil : snippet(detail)) ?? SearchEngine.compactPreview(detail)
+            case .dsaiQuiz:
+                preview = snippet(detail)
+            case .pmle, .aif:
+                preview = score == 48 ? (explanation.flatMap(snippet) ?? snippet(detail)) : nil
+            }
+            return SearchHit(id: id, kind: kind, title: title, subtitle: subtitle, snippet: preview, score: score)
+        }
     }
 
-    static func search(query: String, scope: SearchScope, notes: [Note], cards: [Card],
-                       mcqs: [Mcq], pmle: [ExamQuestion], aif: [ExamQuestion],
-                       limit: Int = 60) -> [SearchHit] {
+    private let entries: [Entry]
+
+    @concurrent static func build(notes: [Note], cards: [Card], mcqs: [Mcq],
+                                  pmle: [ExamQuestion], aif: [ExamQuestion]) async -> SearchEngine {
+        SearchEngine(notes: notes, cards: cards, mcqs: mcqs, pmle: pmle, aif: aif)
+    }
+
+    init(notes: [Note], cards: [Card], mcqs: [Mcq], pmle: [ExamQuestion], aif: [ExamQuestion]) {
+        var rows: [Entry] = []
+        for n in notes {
+            let headings = n.headings.map { DSAILink.plainHeading($0.text) }.joined(separator: " · ")
+            let meta = "\(n.title) \(n.course) \(n.courseTitle) \(n.unitLabel)".lowercased()
+            let plain = Self.stripHTML(n.html)
+            rows.append(Entry(id: "note:\(n.slug)", kind: .note(slug: n.slug), scope: .notes,
+                              title: n.title, subtitle: "\(n.course) · \(n.unitLabel)", primary: n.title.lowercased(),
+                              full: "\(meta) \(plain.lowercased())", detail: plain, headings: headings,
+                              headingSearch: "\(meta) \(headings.lowercased())"))
+        }
+        func subtitle(_ item: some Filed) -> String {
+            let unit = Deck.unitLabel(course: item.course, unit: item.unit, decks: [item.deck])
+            return "\(item.course) · \(unit)"
+        }
+        for c in cards {
+            let front = c.front.lowercased()
+            rows.append(Entry(id: "card:\(c.id)", kind: .flashcard(id: c.id), scope: .flashcards,
+                              title: Self.compactPreview(c.front), subtitle: subtitle(c), primary: front,
+                              full: "\(front) \(c.back) \(c.course) \(c.unit)".lowercased(), detail: c.back))
+        }
+        for q in mcqs {
+            let options = q.options.map(\.text).joined(separator: " ")
+            let stem = q.question.lowercased()
+            rows.append(Entry(id: "mcq:\(q.id)", kind: .dsaiQuiz(id: q.id), scope: .dsaiQuiz,
+                              title: Self.compactPreview(q.question), subtitle: subtitle(q), primary: stem,
+                              full: "\(stem) \(options) \(q.hint) \(q.course) \(q.unit)".lowercased(), detail: options))
+        }
+        func addExam(_ items: [ExamQuestion], _ bank: ExamBank, _ scope: SearchScope) {
+            let names = Dictionary(uniqueKeysWithValues: bank.domains.map { ($0.id, $0.name) })
+            for q in items {
+                let section = names[q.domain].map { "§\(q.domain) \($0)" } ?? "§\(q.domain)"
+                let rest = q.options.map(\.text).joined(separator: " ") + " " + q.explanation
+                let stem = q.question.lowercased()
+                let kind: SearchHitKind = scope == .pmle ? .pmle(key: q.key) : .aif(key: q.key)
+                rows.append(Entry(id: "\(bank.code):\(q.key)", kind: kind, scope: scope,
+                                  title: Self.compactPreview(q.question), subtitle: "\(bank.code) · ID \(q.id) · \(section)",
+                                  primary: stem, full: "\(stem) \(rest.lowercased())", detail: rest,
+                                  examID: q.key, explanation: q.explanation))
+            }
+        }
+        addExam(pmle, .pmle, .pmle)
+        addExam(aif, .aif, .aif)
+        entries = rows
+    }
+
+    @concurrent func searchAsync(query: String, scope: SearchScope, limit: Int = 60) async -> [SearchHit] {
+        search(query: query, scope: scope, limit: limit)
+    }
+
+    func search(query: String, scope: SearchScope, limit: Int = 60) -> [SearchHit] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return [] }
-
-        let idLookup: String? = {
-            let raw = trimmed.hasPrefix("#") ? String(trimmed.dropFirst()) : trimmed
-            return raw.allSatisfy(\.isNumber) && !raw.isEmpty ? raw : nil
-        }()
         let terms = trimmed.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
-        guard !terms.isEmpty else { return [] }
-
-        var hits: [SearchHit] = []
-
-        if scope == .all || scope == .notes {
-            for note in notes {
-                let titleLower = note.title.lowercased()
-                let metaLower = "\(note.course) \(note.courseTitle) \(note.unitLabel)".lowercased()
-                let headingsText = note.headings.map { DSAILink.plainHeading($0.text) }.joined(separator: " · ")
-                let headingsLower = headingsText.lowercased()
-
-                var score = 0
-                var snippet: String? = nil
-
-                if matchesAll(terms, in: titleLower) {
-                    score = 90
-                } else if matchesAll(terms, in: "\(titleLower) \(metaLower) \(headingsLower)") {
-                    score = 75
-                    snippet = excerpt(around: terms[0], in: headingsText)
-                } else {
-                    let plain = stripHTML(note.html)
-                    let combined = "\(titleLower) \(metaLower) \(plain.lowercased())"
-                    if matchesAll(terms, in: combined) {
-                        score = 50
-                        snippet = excerpt(around: terms[0], in: plain)
-                    }
-                }
-                if score > 0 {
-                    hits.append(SearchHit(id: "note:\(note.slug)", kind: .note(slug: note.slug),
-                                          title: note.title, subtitle: "\(note.course) · \(note.unitLabel)",
-                                          snippet: snippet, score: score))
-                }
+        guard let first = terms.first, limit > 0 else { return [] }
+        let raw = trimmed.hasPrefix("#") ? String(trimmed.dropFirst()) : trimmed
+        let idLookup = !raw.isEmpty && raw.allSatisfy(\.isNumber) ? raw : nil
+        var matches: [(entry: Entry, score: Int)] = []
+        for entry in entries where scope == .all || entry.scope == scope {
+            guard !Task.isCancelled else { return [] }
+            if let score = entry.score(terms: terms, idLookup: idLookup) {
+                matches.append((entry, score))
             }
         }
-
-        if scope == .all || scope == .flashcards {
-            for card in cards {
-                let frontLower = card.front.lowercased()
-                let backLower = card.back.lowercased()
-                let metaLower = "\(card.course) \(card.unit)".lowercased()
-                var score = 0
-                var snippet: String? = nil
-                if matchesAll(terms, in: frontLower) {
-                    score = 80
-                    snippet = compactPreview(card.back)
-                } else if matchesAll(terms, in: "\(frontLower) \(backLower) \(metaLower)") {
-                    score = 55
-                    snippet = excerpt(around: terms[0], in: card.back) ?? compactPreview(card.back)
-                }
-                if score > 0 {
-                    hits.append(SearchHit(id: "card:\(card.id)", kind: .flashcard(id: card.id),
-                                          title: compactPreview(card.front),
-                                          subtitle: "\(card.course) · \(Deck.unitLabel(course: card.course, unit: card.unit, decks: [card.deck]))",
-                                          snippet: snippet, score: score))
-                }
-            }
-        }
-
-        if scope == .all || scope == .dsaiQuiz {
-            for q in mcqs {
-                let stemLower = q.question.lowercased()
-                let optsText = q.options.map(\.text).joined(separator: " ")
-                let fullLower = "\(stemLower) \(optsText.lowercased()) \(q.hint.lowercased()) \(q.course.lowercased()) \(q.unit.lowercased())"
-                var score = 0
-                if matchesAll(terms, in: stemLower) {
-                    score = 78
-                } else if matchesAll(terms, in: fullLower) {
-                    score = 52
-                }
-                if score > 0 {
-                    hits.append(SearchHit(id: "mcq:\(q.id)", kind: .dsaiQuiz(id: q.id),
-                                          title: compactPreview(q.question),
-                                          subtitle: "\(q.course) · \(Deck.unitLabel(course: q.course, unit: q.unit, decks: [q.deck]))",
-                                          snippet: excerpt(around: terms[0], in: optsText), score: score))
-                }
-            }
-        }
-
-        if scope == .all || scope == .pmle {
-            hits.append(contentsOf: searchExam(pmle, bank: .pmle, terms: terms, idLookup: idLookup) { .pmle(key: $0) })
-        }
-        if scope == .all || scope == .aif {
-            hits.append(contentsOf: searchExam(aif, bank: .aif, terms: terms, idLookup: idLookup) { .aif(key: $0) })
-        }
-
-        hits.sort { a, b in
-            if a.score != b.score { return a.score > b.score }
-            return a.title < b.title
-        }
-        return Array(hits.prefix(limit))
-    }
-
-    private static func searchExam(_ questions: [ExamQuestion], bank: ExamBank, terms: [String], idLookup: String?,
-                                   makeKind: (String) -> SearchHitKind) -> [SearchHit] {
-        let domainNames = Dictionary(uniqueKeysWithValues: bank.domains.map { ($0.id, $0.name) })
-        var out: [SearchHit] = []
-        for q in questions {
-            var score = 0
-            var snippet: String? = nil
-            if let idLookup, q.key == idLookup {
-                score = 100
-            } else {
-                let stemLower = q.question.lowercased()
-                if matchesAll(terms, in: stemLower) {
-                    score = 76
-                } else {
-                    let rest = q.options.map(\.text).joined(separator: " ") + " " + q.explanation
-                    if matchesAll(terms, in: "\(stemLower) \(rest.lowercased())") {
-                        score = 48
-                        snippet = excerpt(around: terms[0], in: q.explanation) ?? excerpt(around: terms[0], in: rest)
-                    }
-                }
-            }
-            if score > 0 {
-                let section = domainNames[q.domain].map { "§\(q.domain) \($0)" } ?? "§\(q.domain)"
-                out.append(SearchHit(id: "\(bank.code):\(q.key)", kind: makeKind(q.key),
-                                     title: compactPreview(q.question),
-                                     subtitle: "\(bank.code) · ID \(q.id) · \(section)",
-                                     snippet: snippet, score: score))
-            }
-        }
-        return out
+        matches.sort { $0.score != $1.score ? $0.score > $1.score : $0.entry.title < $1.entry.title }
+        return matches.prefix(limit).map { $0.entry.hit(score: $0.score, term: first) }
     }
 
     private static func matchesAll(_ terms: [String], in haystack: String) -> Bool {

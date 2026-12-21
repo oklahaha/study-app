@@ -2,6 +2,23 @@ import Testing
 @testable import StudyConsole
 
 struct DSAILinkTests {
+    @MainActor @Test func linkedNotesKeepTheStudyRouteWhileSearchStartsAtNotes() {
+        let app = AppStore(save: Fixtures.tempSave("links"))
+        let library = Library(app: app, mockHistory: MockHistoryStore(save: Fixtures.tempSave("history")))
+        app.selectedTab = .dsai
+        for origin in [DSAIRoute.flashcards, .quiz] {
+            app.dsaiPath = [origin]
+            library.openStudyNote(slug: "lecture")
+            #expect(app.dsaiPath == [origin, .note("lecture")])
+            app.dsaiPath.removeLast()
+            #expect(app.dsaiPath == [origin])
+        }
+        app.selectedTab = .today
+        library.openNote(slug: "global")
+        #expect(app.dsaiPath == [.notes, .note("global")])
+        #expect(app.selectedTab == .dsai)
+    }
+
     @Test func normalizesUnitTokensAcrossNamingConventions() {
         #expect(DSAILink.normalizedUnitToken("Week 8") == "8")
         #expect(DSAILink.normalizedUnitToken("Lecture_08") == "8")
@@ -28,6 +45,17 @@ struct DSAILinkTests {
         if let rev = notes.first(where: { $0.slug == "COM6001-revision" }) {
             #expect(DSAILink.filter(for: rev, in: cards) == DeckFilter(courses: ["COM6001"]))
         }
+    }
+
+    @Test func practiceDistinguishesLectureCourseAndMissingContent() {
+        let note = Note(slug: "week", course: "C", courseTitle: "Course", unitLabel: "Week 3",
+                        title: "Lecture", meta: "", headings: [], html: "")
+        let other = Fixtures.card("1", course: "D", unit: "Lecture_3")
+        let earlier = Fixtures.card("2", course: "C", unit: "Lecture_2")
+        let matching = Fixtures.card("3", course: "C", unit: "Lecture_3")
+        #expect(DSAILink.filter(for: note, in: [other]).isEmpty)
+        #expect(DSAILink.filter(for: note, in: [other, earlier]) == DeckFilter(courses: ["C"]))
+        #expect(DSAILink.filter(for: note, in: [earlier, matching]) == DeckFilter(units: ["C::Lecture_3"]))
     }
 
     @Test func cleansLatexInNoteHeadings() {
