@@ -27,6 +27,8 @@ private struct MockExamFlowView: View {
     @State private var showQuitConfirm = false
     @State private var reviewFilter: ReviewFilter = .missed
     @State private var reviewQuestionIndex: Int?
+    @State private var retryAttempt: MockAttempt?
+    @State private var confirmDiscard = false
 
     enum ReviewFilter: String, CaseIterable, Identifiable {
         case missed = "Missed"
@@ -50,6 +52,21 @@ private struct MockExamFlowView: View {
         .navigationTitle(session == nil ? "\(bank.code) Mock Exam" : session?.isSubmitted == true ? "Mock Result" : formatClock(session?.remainingSeconds ?? 0))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
+        .sheet(item: $retryAttempt) { attempt in
+            MissedQuestionsView(attempt: attempt, bank: bank, questions: questions, app: app)
+        }
+        .safeAreaInset(edge: .top) {
+            if library.mockHistory.saveFailed {
+                HStack {
+                    Label("Mock changes aren’t saved", systemImage: "exclamationmark.triangle")
+                    Spacer()
+                    Button("Retry") { library.mockHistory.persist() }
+                }
+                .font(.subheadline)
+                .padding()
+                .background(.bar)
+            }
+        }
     }
 
     // MARK: - Setup & History
@@ -57,66 +74,150 @@ private struct MockExamFlowView: View {
     private var setupView: some View {
         let attempts = library.mockHistory.attempts(for: bank)
         return Form {
-            Section {
-                Picker("Length", selection: $preset) {
-                    ForEach(MockPreset.allCases) { p in
-                        Text(p.title(for: bank)).tag(p)
-                    }
-                }
-                .pickerStyle(.inline)
-                .labelsHidden()
-                Toggle("Exclude \"Needs review\" questions", isOn: $excludeNeedsReview)
-            } header: {
-                Text("New mock exam")
-            } footer: {
-                Text("Questions are sampled proportionally to the official \(bank.code) exam section weights. Answers stay hidden until you submit; passing score is \(passMark)%.")
-            }
-
-            Section {
-                Button {
-                    startMock()
-                } label: {
-                    Text("Start Mock Exam")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .alert("No questions to use", isPresented: $nothingToSample) {
-                    Button("OK", role: .cancel) {}
-                } message: {
-                    Text(excludeNeedsReview
-                         ? "Every question in this bank is marked Needs review. Turn off the exclusion to use them anyway."
-                         : "This bank has no questions yet.")
-                }
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-                .disabled(questions.isEmpty)
+            if let draft = library.mockHistory.draft(forCode: bank.code) {
+                savedExam(draft)
+            } else {
+                newExam
             }
 
             if !attempts.isEmpty {
                 Section("Past attempts") {
                     ForEach(attempts) { attempt in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("\(attempt.right) / \(attempt.total) correct")
-                                    .font(.body.monospacedDigit())
-                                Text("\(attempt.date.formatted(date: .abbreviated, time: .shortened)) · \(formatDuration(attempt.durationSeconds))")
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("\(attempt.right) / \(attempt.total) correct")
+                                        .font(.body.monospacedDigit())
+                                    Text("\(attempt.date.formatted(date: .abbreviated, time: .shortened)) · \(formatDuration(attempt.durationSeconds))")
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text("\(attempt.percent)%")
+                                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 3)
+                                    .background((attempt.passed ? Color.green : Color.red).opacity(0.2), in: .capsule)
                             }
-                            Spacer()
-                            Text("\(attempt.percent)%")
-                                .font(.subheadline.weight(.semibold).monospacedDigit())
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 3)
-                                .background((attempt.passed ? Color.green : Color.red).opacity(0.2), in: .capsule)
+                            missedActions(attempt)
                         }
+                        .padding(.vertical, 3)
                     }
                     .onDelete { indices in
                         for i in indices { library.mockHistory.delete(id: attempts[i].id) }
                     }
                 }
             }
+        }
+    }
+
+    @ViewBuilder private var newExam: some View {
+        Section {
+            Picker("Length", selection: $preset) {
+                ForEach(MockPreset.allCases) { p in
+                    Text(p.title(for: bank)).tag(p)
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+            Toggle("Hide “Needs review”", isOn: $excludeNeedsReview)
+                .tint(Color(.accent))
+        } header: {
+            Text("New mock exam")
+        } footer: {
+            Text("Questions follow the \(bank.code) exam section weights. Answers stay hidden until you submit. The passing score is \(passMark)%.")
+        }
+
+        Section {
+            Button {
+                startMock()
+            } label: {
+                Text("Start Mock Exam")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .alert("No questions to use", isPresented: $nothingToSample) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(excludeNeedsReview
+                     ? "Every question in this bank is marked Needs review. Turn off the exclusion to use them anyway."
+                     : "This bank has no questions yet.")
+            }
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+            .disabled(questions.isEmpty)
+        }
+    }
+
+    private func savedExam(_ draft: MockDraft) -> some View {
+        let ordered = draft.resolve(in: questions)
+        let answered = ordered?.count { draft.answers[$0.key]?.count == $0.answers.count } ?? 0
+        return Section {
+            if ordered != nil {
+                VStack(alignment: .leading, spacing: 10) {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        let seconds = Int(ceil(draft.secondsLeft(at: context.date)))
+                        Label("\(draft.statusLabel(at: context.date)) · \(formatClock(seconds)) left",
+                              systemImage: draft.isPaused ? "pause.circle" : "timer")
+                            .font(.headline.monospacedDigit())
+                    }
+                    ProgressView(value: Double(answered), total: Double(draft.keys.count)) {
+                        Text("\(answered) of \(draft.keys.count) answered · \(draft.flagged.count) flagged")
+                            .font(.subheadline)
+                    }
+                    Button {
+                        openMock(draft)
+                    } label: {
+                        Label("Resume exam", systemImage: "play.fill").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .padding(.vertical, 6)
+                .task(id: draft.id) {
+                    // Finalize a running mock even if the deadline passed while the app was closed.
+                    guard !draft.isPaused else { return }
+                    do {
+                        try await Task.sleep(for: .seconds(draft.secondsLeft(at: .now)))
+                        guard !Task.isCancelled, session == nil else { return }
+                        openMock(draft)
+                    } catch { return }
+                }
+            } else {
+                Label("Some questions changed or are missing. Your exam is saved. Restore the original question bank to continue.", systemImage: "exclamationmark.triangle")
+                    .font(.subheadline)
+            }
+            Button("Discard saved exam", role: .destructive) { confirmDiscard = true }
+                .confirmationDialog("Discard this unfinished exam and its answers?", isPresented: $confirmDiscard,
+                                    titleVisibility: .visible) {
+                    Button("Discard exam", role: .destructive) { library.mockHistory.discard(draft) }
+                    Button("Cancel", role: .cancel) {}
+                }
+        } header: {
+            Text("In progress")
+        } footer: {
+            Text("Resume or discard this exam before starting another \(bank.code) mock.")
+        }
+    }
+
+    @ViewBuilder private func missedActions(_ attempt: MockAttempt) -> some View {
+        if !attempt.missedKeys.isEmpty {
+            let saved = attempt.missedKeys.allSatisfy { app.isBookmarked(bank.bookmarkKind, key: $0) }
+            Button(saved ? "All missed bookmarked" : "Bookmark all missed",
+                   systemImage: saved ? "bookmark.fill" : "bookmark") {
+                app.addBookmarks(bank.bookmarkKind, keys: attempt.missedKeys)
+                Haptics.select()
+            }
+            .buttonStyle(.borderless)
+            .font(.subheadline.weight(.medium))
+            .disabled(saved)
+            .accessibilityHint("Find these questions in practice with Bookmarked only.")
+
+            Button("Retry missed (\(attempt.missedKeys.count))", systemImage: "arrow.clockwise") {
+                retryAttempt = attempt
+            }
+            .buttonStyle(.borderless)
+            .font(.subheadline.weight(.medium))
         }
     }
 
@@ -184,7 +285,7 @@ private struct MockExamFlowView: View {
         .navigationBarBackButtonHidden(true)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button("End", role: .destructive) { showQuitConfirm = true }
+                Button("Exit") { showQuitConfirm = true }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if let q = session.current {
@@ -208,7 +309,7 @@ private struct MockExamFlowView: View {
             MockNavigatorSheet(session: session)
         }
         .confirmationDialog("Submit mock exam now?", isPresented: $showSubmitConfirm, titleVisibility: .visible) {
-            Button("Submit exam") { finishMock(session) }
+            Button("Submit exam") { session.submit() }
             Button("Cancel", role: .cancel) {}
         } message: {
             let unanswered = session.questions.count - session.answeredCount
@@ -217,9 +318,18 @@ private struct MockExamFlowView: View {
                  + (unanswered > 0 ? " · \(unanswered) unanswered" : "")
                  + (flagged > 0 ? " · \(flagged) flagged" : "") + ".")
         }
-        .confirmationDialog("Leave this mock exam without submitting?", isPresented: $showQuitConfirm, titleVisibility: .visible) {
-            Button("Discard mock", role: .destructive) { self.session = nil }
-            Button("Submit instead") { finishMock(session) }
+        .confirmationDialog("Leave this mock exam?", isPresented: $showQuitConfirm, titleVisibility: .visible) {
+            Button("Pause and save for later") {
+                session.isPaused = true
+                if !session.isSubmitted { self.session = nil }
+            }
+            Button("Discard mock", role: .destructive) {
+                if let draft = library.mockHistory.draft(forCode: bank.code), draft.id == session.id {
+                    library.mockHistory.discard(draft)
+                }
+                self.session = nil
+            }
+            Button("Submit instead") { session.submit() }
             Button("Keep going", role: .cancel) {}
         }
         .task(id: session.isSubmitted) {
@@ -227,44 +337,44 @@ private struct MockExamFlowView: View {
                 try? await Task.sleep(for: .seconds(1))
                 guard !Task.isCancelled else { break }
                 session.tick()
-                if let autoResult = session.result {
-                    library.mockHistory.record(autoResult)
-                    app.recordStudyAction()
-                    Haptics.verdict(correct: autoResult.passed)
-                }
             }
         }
     }
 
     private func activeBottomBar(session: MockSession) -> some View {
+        ViewThatFits(in: .horizontal) {
+            navigationRow(session: session, iconOnly: false)
+            navigationRow(session: session, iconOnly: true)
+        }
+        .lineLimit(1)
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    private func navigationRow(session: MockSession, iconOnly: Bool) -> some View {
         HStack {
             Button { session.go(to: session.pos - 1) } label: {
-                NavLabel(title: "Previous", systemImage: "chevron.backward")
+                NavLabel(title: "Previous", systemImage: "chevron.backward", iconOnly: iconOnly)
             }
             .buttonStyle(.bordered)
             .disabled(session.pos == 0)
 
             Spacer()
 
-            Button("Submit") { showSubmitConfirm = true }
-                .buttonStyle(.bordered)
-
-            Spacer()
-
             if session.pos >= session.questions.count - 1 {
-                Button("Finish") { showSubmitConfirm = true }
+                Button("Submit") { showSubmitConfirm = true }
                     .buttonStyle(.borderedProminent)
             } else {
+                Button("Submit") { showSubmitConfirm = true }
+                    .buttonStyle(.bordered)
+                Spacer()
                 Button { session.go(to: session.pos + 1) } label: {
-                    NavLabel(title: "Next", systemImage: "chevron.forward", trailingIcon: true)
+                    NavLabel(title: "Next", systemImage: "chevron.forward", iconOnly: iconOnly, trailingIcon: true)
                 }
                 .buttonStyle(.borderedProminent)
             }
         }
-        .lineLimit(1)
-        .padding(.horizontal)
-        .padding(.vertical, 8)
-        .background(.bar)
     }
 
     // MARK: - Score Report & Review
@@ -298,6 +408,10 @@ private struct MockExamFlowView: View {
                         .tint(result.passed ? .green : .red)
                 }
                 .padding(.vertical, 4)
+            }
+
+            Section {
+                missedActions(result)
             }
 
             Section("Section breakdown") {
@@ -387,14 +501,20 @@ private struct MockExamFlowView: View {
             nothingToSample = true
             return
         }
-        session = MockSession(bank: bank, questions: sampled, timeLimitSeconds: preset.durationMinutes(for: bank) * 60)
+        openMock(.start(bank: bank, questions: sampled, timeLimitSeconds: preset.durationMinutes(for: bank) * 60))
     }
 
-    private func finishMock(_ session: MockSession) {
-        let attempt = session.submit()
-        library.mockHistory.record(attempt)
-        app.recordStudyAction()
-        Haptics.verdict(correct: attempt.passed)
+    private func openMock(_ draft: MockDraft) {
+        guard session == nil else { return }
+        reviewFilter = .missed
+        showNavigator = false
+        showSubmitConfirm = false
+        showQuitConfirm = false
+        session = library.mockHistory.open(draft, bank: bank, questions: questions) { [app] attempt in
+            app.recordStudyAction()
+            Haptics.verdict(correct: attempt.passed)
+        }
+        session?.isPaused = false
     }
 
     private func formatClock(_ seconds: Int) -> String {
@@ -452,6 +572,9 @@ private struct MockNavigatorSheet: View {
                                     }
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("Question \(index + 1)")
+                            .accessibilityValue((answered ? "answered" : "not answered") + (flagged ? ", flagged" : ""))
+                            .accessibilityAddTraits(index == session.pos ? .isSelected : [])
                             .id(index)
                         }
                     }

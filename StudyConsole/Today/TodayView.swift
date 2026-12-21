@@ -5,6 +5,7 @@ struct TodayView: View {
     @Environment(AppStore.self) private var app
     @Environment(Library.self) private var library
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showSettings = false
     @State private var showSearch = false
     @State private var showAnalytics = false
@@ -51,6 +52,13 @@ struct TodayView: View {
                     }
                 }
                 .padding(.vertical, 2)
+            }
+
+            if library.mockHistory.history.drafts?.isEmpty == false {
+                Section("Unfinished exams") {
+                    mockRow(.pmle, route: .mockPMLE)
+                    mockRow(.aif, route: .mockAIF)
+                }
             }
 
             Section("Flashcards") {
@@ -122,6 +130,21 @@ struct TodayView: View {
         }
     }
 
+    @ViewBuilder private func mockRow(_ bank: ExamBank, route: ExamRoute) -> some View {
+        if let draft = library.mockHistory.draft(forCode: bank.code) {
+            Button {
+                app.examsPath = [route]
+                app.selectedTab = .exams
+            } label: {
+                LabeledContent {
+                    MockDraftStatus(draft: draft)
+                } label: {
+                    Label("\(bank.code) mock", systemImage: "timer")
+                }
+            }
+        }
+    }
+
     private var lastOpenedNote: Note? {
         guard let slug = app.settings.lastOpenedNote,
               case .ready(let notes) = library.notes else { return nil }
@@ -135,23 +158,18 @@ struct TodayView: View {
     }
 
     private func flashcardsCard(_ store: FlashcardStore) -> some View {
-        let scheduled = store.studyCount(at: now)
-        let playable = max(scheduled, store.queue.count)
-        let c = store.counts(at: now)
-        return HStack(spacing: 12) {
+        let c = store.queueCounts
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
             VStack(alignment: .leading, spacing: 3) {
-                if playable > 0 {
-                    Label("\(playable) to study now", systemImage: "rectangle.stack")
+                if c.total > 0 {
+                    Label("\(c.total) to study now", systemImage: "rectangle.stack")
                         .font(.body)
-                    if scheduled == 0 && !store.queue.isEmpty {
-                        Text("\(store.queue.count) in learning")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Text("Due \(c.due) · New \(c.fresh) · Learning \(c.learning)")
-                            .font(.footnote.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
+                    Text(c.queueSummary)
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(.secondary)
                 } else {
                     Label("All caught up", systemImage: "checkmark.circle")
                         .font(.body)
@@ -166,8 +184,8 @@ struct TodayView: View {
                     }
                 }
             }
-            Spacer()
-            if playable > 0 {
+            if !dynamicTypeSize.isAccessibilitySize { Spacer() }
+            if c.total > 0 {
                 Button("Start") {
                     app.dsaiPath = [.flashcards]
                     app.selectedTab = .dsai

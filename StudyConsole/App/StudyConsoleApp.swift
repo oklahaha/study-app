@@ -35,7 +35,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     /// Runs before any save loads; while false, `app` and `library` must not be touched.
     private(set) var recovered = RestoreJournal.recover()
     lazy var app = AppStore(save: SaveFile(name: "app"))
-    lazy var library = Library(app: app)
+    private let timers = MockTimerScheduler()
+    lazy var library = Library(app: app, mockHistory: MockHistoryStore(onTimersChanged: timers.refresh))
 
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
@@ -43,9 +44,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         return true
     }
 
-    /// A tapped reminder opens Today.
+    /// Open only the original mock. A stale alert must never start a different exam.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        guard recovered else { return }
+        guard recovered, !library.restoreInterrupted else { return }
+        if let id = response.notification.request.content.userInfo["mockID"] as? String,
+           let draft = library.mockHistory.history.drafts?.values.first(where: { $0.id.uuidString == id }) {
+            app.examsPath = [draft.bankCode == ExamBank.pmle.code ? .mockPMLE : .mockAIF]
+            app.selectedTab = .exams
+            return
+        }
         app.selectedTab = .today
     }
 
@@ -91,8 +98,10 @@ struct RootView: View {
             await library.loadStudyContent()
             await library.loadNotes()
         }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .background {
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active {
+                library.mockHistory.refreshTimers()
+            } else if phase == .background {
                 library.rescheduleReminders()
                 app.flushReadingPosition()
             }

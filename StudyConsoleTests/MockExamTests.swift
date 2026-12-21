@@ -3,18 +3,12 @@ import Testing
 @testable import StudyConsole
 
 struct MockExamTests {
-    func question(_ id: Int, domain: Int, needsReview: Bool = false) -> ExamQuestion {
-        ExamQuestion(id: id, question: "Q\(id)", options: [ExamOption(label: "A", text: "a"), ExamOption(label: "B", text: "b")],
-                     answers: ["A"], domain: domain, explanation: "E", reference: nil,
-                     needsReview: needsReview, flags: [], source: nil, reviewNote: nil)
-    }
-
     @Test func samplesProportionallyToOfficialWeights() {
         var pool: [ExamQuestion] = []
         var nextId = 1
         for d in ExamBank.aif.domains {
             for _ in 0..<30 {
-                pool.append(question(nextId, domain: d.id))
+                pool.append(Fixtures.examQuestion(nextId, domain: d.id))
                 nextId += 1
             }
         }
@@ -29,17 +23,17 @@ struct MockExamTests {
     }
 
     @Test func excludesNeedsReviewWhenRequested() {
-        let pool = [question(1, domain: 1, needsReview: true), question(2, domain: 1), question(3, domain: 2)]
+        let pool = [Fixtures.examQuestion(1, domain: 1, needsReview: true), Fixtures.examQuestion(2, domain: 1), Fixtures.examQuestion(3, domain: 2)]
         var rng = SystemRandomNumberGenerator()
         let sampled = MockExamEngine.sample(questions: pool, bank: .pmle, count: 2, excludeNeedsReview: true, using: &rng)
         #expect(Set(sampled.map(\.id)) == [2, 3])
         // When every question is excluded, nothing is sampled rather than the excluded ones.
-        let flagged = [question(1, domain: 1, needsReview: true)]
+        let flagged = [Fixtures.examQuestion(1, domain: 1, needsReview: true)]
         #expect(MockExamEngine.sample(questions: flagged, bank: .pmle, count: 2, excludeNeedsReview: true, using: &rng).isEmpty)
     }
 
     @Test func gradesPerDomainAndPassMark() {
-        let qs = [question(1, domain: 1), question(2, domain: 1), question(3, domain: 2), question(4, domain: 2)]
+        let qs = [Fixtures.examQuestion(1, domain: 1), Fixtures.examQuestion(2, domain: 1), Fixtures.examQuestion(3, domain: 2), Fixtures.examQuestion(4, domain: 2)]
         let attempt = MockExamEngine.grade(questions: qs, bank: .aif,
                                            answers: ["1": ["A"], "2": ["A"], "3": ["A"], "4": ["B"]],
                                            durationSeconds: 300, timeLimitSeconds: 1800)
@@ -53,7 +47,7 @@ struct MockExamTests {
     }
 
     @MainActor @Test func sessionTracksPicksFlagsAndPersistsHistory() {
-        let qs = [question(1, domain: 1), question(2, domain: 2)]
+        let qs = [Fixtures.examQuestion(1, domain: 1), Fixtures.examQuestion(2, domain: 2)]
         let start = ContinuousClock.now
         var clock = start
         let session = MockSession(bank: .pmle, questions: qs, timeLimitSeconds: 60, now: { clock })
@@ -88,8 +82,29 @@ struct MockExamTests {
         #expect(MockHistoryStore(save: save).attempts(for: .pmle).count == 1)
     }
 
+    @MainActor @Test func pausingAtExpiryAndSubmittingAgainRecordsOnlyOnce() {
+        var clock = ContinuousClock.now
+        var attempts: [MockAttempt] = []
+        let session = MockSession(bank: .pmle, questions: [Fixtures.examQuestion(1, domain: 1)], timeLimitSeconds: 1,
+                                  now: { clock }, onSubmit: { attempts.append($0) })
+        clock += .milliseconds(700)
+        session.isPaused = true
+        #expect(session.remainingSeconds == 1)
+        clock += .seconds(10)
+        session.isPaused = false
+        clock += .milliseconds(300)
+        session.isPaused = true
+        #expect(session.isSubmitted)
+        #expect(!session.isPaused)
+        #expect(session.remainingSeconds == 0)
+        session.tick()
+        let result = session.submit()
+        #expect(attempts == [result])
+        #expect(result.durationSeconds == 1)
+    }
+
     @MainActor @Test func pausedSessionIgnoresAnswers() {
-        let session = MockSession(bank: .pmle, questions: [question(1, domain: 1)], timeLimitSeconds: 60)
+        let session = MockSession(bank: .pmle, questions: [Fixtures.examQuestion(1, domain: 1)], timeLimitSeconds: 60)
         session.isPaused = true
         session.select("A")
         #expect(session.answers.isEmpty)

@@ -38,6 +38,13 @@ struct ReminderTests {
         #expect(Library.reminderPlan(on, .ready(store), now: Fixtures.now)?.isEmpty == false)
     }
 
+    @Test func invalidSavedReminderTimeIsClampedOnLoad() throws {
+        let saved = AppSave(reminderOn: true, reminderHour: 24, reminderMinute: -1)
+        let loaded = try JSONDecoder().decode(AppSave.self, from: JSONEncoder().encode(saved))
+        #expect(loaded.reminderHour == 23)
+        #expect(loaded.reminderMinute == 0)
+    }
+
     @Test func bodyCountsFlashcards() {
         #expect(Reminder.body(1) == "1 flashcard to study")
         #expect(Reminder.body(12) == "12 flashcards to study")

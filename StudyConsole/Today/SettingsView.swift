@@ -60,7 +60,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Backup")
                 } footer: {
-                    Text("Save or restore all quiz progress, flashcard schedules, streaks, bookmarks, and mock history as a local JSON file.")
+                    Text("Save or restore quiz progress, flashcard schedules, streaks, bookmarks, mock history and unfinished exams as a local JSON file. Running timers keep counting down.")
                 }
             }
             .navigationTitle("Settings")
@@ -158,6 +158,7 @@ struct SettingsView: View {
         if on {
             allowed = await ReminderScheduler.requestPermission()
             denied = !allowed
+            library.mockHistory.refreshTimers()
         } else {
             denied = false
         }

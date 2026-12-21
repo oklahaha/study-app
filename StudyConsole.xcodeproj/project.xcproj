@@ -21,6 +21,8 @@
   ],
   "files": [
     { "kind": "folder", "path": "StudyConsole", "target-membership": [ "StudyConsole" ] },
+    { "kind": "folder", "path": "MockTimerShared", "target-membership": [ "MockTimerExtension", "StudyConsole" ] },
+    { "kind": "folder", "path": "MockTimerExtension", "target-membership": [ "MockTimerExtension" ] },
     { "kind": "folder", "path": "StudyConsoleTests", "target-membership": [ "StudyConsoleTests" ] },
     { "kind": "folder", "path": "StudyConsoleUITests", "target-membership": [ "StudyConsoleUITests" ] },
     {
@@ -30,6 +32,7 @@
         { "path": "<PRODUCTS>/StudyConsole.app", "id": "D260B30F30D6DEE400B80E7E", "type": "wrapper.application", "index": false },
         { "path": "<PRODUCTS>/StudyConsoleTests.xctest", "id": "D260B31C30D6DEE500B80E7E", "type": "wrapper.cfbundle", "index": false },
         { "path": "<PRODUCTS>/StudyConsoleUITests.xctest", "id": "D260B32630D6DEE500B80E7E", "type": "wrapper.cfbundle", "index": false },
+        { "path": "<PRODUCTS>/MockTimerExtension.appex", "id": "D287179130D8B92F00FFFFFF", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "StudyConsole/copy/Embed App Extensions", "header-preservation": "remove-on-copy" } ] },
       ],
     },
   ],
@@ -39,10 +42,18 @@
       "id": "D260B30E30D6DEE400B80E7E",
       "product": "Products/StudyConsole.app",
       "product-type": "application",
+      "dependencies": [
+        "MockTimerExtension",
+      ],
       "build-phases": [
         "compile-sources",
         "frameworks",
         "resources",
+        {
+          "kind": "copy",
+          "name": "Embed App Extensions",
+          "bundle-base-path": "plugins-directory",
+        },
       ],
       "package-product-members": [
         {
@@ -60,6 +71,7 @@
         "GENERATE_INFOPLIST_FILE": "YES",
         "INFOPLIST_KEY_CFBundleDisplayName": "Study Console",
         "INFOPLIST_KEY_ITSAppUsesNonExemptEncryption": "NO",
+        "INFOPLIST_KEY_NSSupportsLiveActivities": "YES",
         "INFOPLIST_KEY_UIApplicationSceneManifest_Generation": "YES",
         "INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents": "YES",
         "INFOPLIST_KEY_UILaunchScreen_Generation": "YES",
@@ -139,6 +151,37 @@
         "SWIFT_VERSION": "5.0",
         "TARGETED_DEVICE_FAMILY": "1,2",
         "TEST_TARGET_NAME": "StudyConsole",
+      },
+    }, {
+      "name": "MockTimerExtension",
+      "id": "D287179030D8B92F00FFFFFF",
+      "product": "Products/MockTimerExtension.appex",
+      "product-type": "app-extension",
+      "build-phases": [
+        "compile-sources",
+        "frameworks",
+        "resources",
+      ],
+      "build-settings": {
+        "APPLICATION_EXTENSION_API_ONLY": "YES",
+        "CODE_SIGN_STYLE": "Automatic",
+        "CURRENT_PROJECT_VERSION": "1",
+        "GENERATE_INFOPLIST_FILE": "YES",
+        "INFOPLIST_FILE": "MockTimerExtension-Info.plist",
+        "INFOPLIST_KEY_CFBundleDisplayName": "Mock Timer",
+        "LD_RUNPATH_SEARCH_PATHS": [
+          "$(inherited)",
+          "@executable_path/Frameworks",
+          "@executable_path/../../Frameworks",
+        ],
+        "MARKETING_VERSION": "1.0",
+        "PRODUCT_BUNDLE_IDENTIFIER": "com.oklahaha.StudyConsole.MockTimerExtension",
+        "PRODUCT_NAME": "$(TARGET_NAME)",
+        "SKIP_INSTALL": "YES",
+        "SWIFT_APPROACHABLE_CONCURRENCY": "YES",
+        "SWIFT_DEFAULT_ACTOR_ISOLATION": "MainActor",
+        "SWIFT_VERSION": "5.0",
+        "TARGETED_DEVICE_FAMILY": "1,2",
       },
     },
   ],

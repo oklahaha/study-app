@@ -39,11 +39,22 @@ enum ReminderScheduler {
         await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
     }
 
-    /// Replaces every pending reminder (the only notifications the app schedules) with `plan`. It never
-    /// suspends, so overlapping calls can't interleave: the center applies them in call order, and the last wins.
+    private static var pendingUpdate: Task<Void, Never>?
+
+    /// Keep the per-day IDs used by earlier builds. Never remove a running mock's alert.
     static func reschedule(_ plan: [ReminderPlanItem], calendar: Calendar = .current) {
-        let center = UNUserNotificationCenter.current()
-        center.removeAllPendingNotificationRequests()
+        pendingUpdate?.cancel()
+        pendingUpdate = Task {
+            let center = UNUserNotificationCenter.current()
+            let pending = await center.pendingNotificationRequests()
+            guard !Task.isCancelled else { return }
+            let daily = pending.map(\.identifier).filter { $0.hasPrefix("reminder-") }
+            if !daily.isEmpty { center.removePendingNotificationRequests(withIdentifiers: daily) }
+            schedule(plan, calendar: calendar, center: center)
+        }
+    }
+
+    private static func schedule(_ plan: [ReminderPlanItem], calendar: Calendar, center: UNUserNotificationCenter) {
         for item in plan {
             let content = UNMutableNotificationContent()
             content.title = "Study Console"

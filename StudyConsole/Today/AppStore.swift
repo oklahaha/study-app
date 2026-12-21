@@ -103,8 +103,8 @@ nonisolated struct AppSave: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
         reminderOn = try c.decodeIfPresent(Bool.self, forKey: .reminderOn) ?? false
-        reminderHour = try c.decodeIfPresent(Int.self, forKey: .reminderHour) ?? 19
-        reminderMinute = try c.decodeIfPresent(Int.self, forKey: .reminderMinute) ?? 0
+        reminderHour = min(23, max(0, try c.decodeIfPresent(Int.self, forKey: .reminderHour) ?? 19))
+        reminderMinute = min(59, max(0, try c.decodeIfPresent(Int.self, forKey: .reminderMinute) ?? 0))
         activity = try c.decodeIfPresent(ActivityLog.self, forKey: .activity) ?? ActivityLog()
         appearance = try c.decodeIfPresent(String.self, forKey: .appearance)
         bookmarks = try c.decodeIfPresent(Bookmarks.self, forKey: .bookmarks) ?? Bookmarks()
@@ -192,6 +192,16 @@ nonisolated struct AppSave: Codable, Equatable, Sendable {
 
     func toggleBookmark(_ kind: BookmarkKind, key: String) {
         settings.bookmarks.toggle(kind, key: key)
+        persist()
+    }
+
+    /// Add a whole result in one write, keeping existing bookmarks and their order.
+    func addBookmarks(_ kind: BookmarkKind, keys: [String]) {
+        var seen = bookmarkKeys(for: kind)
+        let additions = keys.filter { seen.insert($0).inserted }
+        guard !additions.isEmpty else { return }
+        let existing = settings.bookmarks.keys(for: kind)
+        settings.bookmarks.setKeys(existing + additions, for: kind)
         persist()
     }
 

@@ -45,14 +45,18 @@ struct ExamsView: View {
 
             NavigationLink(value: mock) {
                 LabeledContent {
-                    if let latest = recentMocks.first {
+                    if let draft = library.mockHistory.draft(forCode: bank.code) {
+                        MockDraftStatus(draft: draft)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(Color(.accent))
+                    } else if let latest = recentMocks.first {
                         Text("\(latest.percent)%")
                             .font(.subheadline.weight(.semibold).monospacedDigit())
                             .padding(.horizontal, 8)
                             .padding(.vertical, 2)
                             .background((latest.passed ? Color.green : Color.red).opacity(0.2), in: .capsule)
                     } else {
-                        Text("Weighted")
+                        Text("Not taken yet")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -66,6 +70,20 @@ struct ExamsView: View {
     }
 }
 
+/// Refresh just the status when a saved mock reaches its deadline.
+struct MockDraftStatus: View {
+    let draft: MockDraft
+
+    var body: some View {
+        let now = Date.now
+        let seconds = ceil(draft.secondsLeft(at: now))
+        let dates = draft.isPaused || seconds == 0 ? [now] : [now, now.addingTimeInterval(seconds)]
+        TimelineView(.explicit(dates)) { context in
+            Text(draft.statusLabel(at: context.date))
+        }
+    }
+}
+
 /// An exam bank's quiz, once its file has loaded.
 struct ExamQuizScreen: View {
     let route: ExamRoute
@@ -74,9 +92,9 @@ struct ExamQuizScreen: View {
     var body: some View {
         switch route {
         case .pmle:
-            examQuiz(bank: .pmle, state: library.pmle, bookmarkKind: .pmle)
+            examQuiz(bank: .pmle, state: library.pmle)
         case .aif:
-            examQuiz(bank: .aif, state: library.aif, bookmarkKind: .aif)
+            examQuiz(bank: .aif, state: library.aif)
         case .mockPMLE:
             MockExamScreen(bank: .pmle)
         case .mockAIF:
@@ -84,9 +102,9 @@ struct ExamQuizScreen: View {
         }
     }
 
-    private func examQuiz(bank: ExamBank, state: Loaded<QuizStore<ExamQuestion>>, bookmarkKind: BookmarkKind) -> some View {
+    private func examQuiz(bank: ExamBank, state: Loaded<QuizStore<ExamQuestion>>) -> some View {
         LoadedView(state) { store in
-            QuizView(store: store, title: bank.code, bookmarkKind: bookmarkKind,
+            QuizView(store: store, title: bank.code, bookmarkKind: bank.bookmarkKind,
                      supportsNeedsReviewFilter: true, supportsExamIDJump: true,
                      filterDescription: sectionDescription(store.filter.sections, bank: bank)) {
                 SectionsView(store: store, bank: bank)

@@ -74,6 +74,14 @@ nonisolated enum BackupCodec {
               (bundle.mockHistory?.attempts ?? []).allSatisfy(\.isPlausible) else {
             throw .rejected("it holds counts or scores out of range")
         }
+        if let history = bundle.mockHistory, let drafts = history.drafts {
+            let completed = Set(history.attempts.map(\.id))
+            guard Set(drafts.values.map(\.id)).count == drafts.count,
+                  drafts.allSatisfy({ code, draft in
+                      [ExamBank.pmle.code, ExamBank.aif.code].contains(code) && draft.bankCode == code
+                          && draft.isValid && !completed.contains(draft.id)
+                  }) else { throw .rejected("an unfinished mock exam is invalid") }
+        }
         return bundle
     }
 

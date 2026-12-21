@@ -62,6 +62,8 @@ nonisolated struct MockAttempt: Codable, Equatable, Identifiable, Sendable {
 nonisolated struct MockHistory: Codable, Equatable, Sendable {
     var version = 1
     var attempts: [MockAttempt] = []
+    // Optional for existing saves and version-one backups. One active mock per bank.
+    var drafts: [String: MockDraft]?
 }
 
 /// Pure weighted sampling and grading logic for timed mock exams.
@@ -135,7 +137,7 @@ nonisolated enum MockExamEngine {
     }
 
     static func grade(questions: [ExamQuestion], bank: ExamBank, answers: [String: [String]],
-                      durationSeconds: Int, timeLimitSeconds: Int, date: Date = .now) -> MockAttempt {
+                      durationSeconds: Int, timeLimitSeconds: Int, date: Date = .now, id: UUID = UUID()) -> MockAttempt {
         var right = 0
         var missed: [String] = []
         var domainRight: [Int: Int] = [:]
@@ -155,7 +157,7 @@ nonisolated enum MockExamEngine {
             guard t > 0 else { return nil }
             return MockDomainScore(domainId: d.id, right: domainRight[d.id] ?? 0, total: t)
         }
-        return MockAttempt(id: UUID(), bankCode: bank.code, date: date, total: questions.count, right: right,
+        return MockAttempt(id: id, bankCode: bank.code, date: date, total: questions.count, right: right,
                            durationSeconds: max(0, durationSeconds), timeLimitSeconds: timeLimitSeconds,
                            domainScores: domainScores, missedKeys: missed)
     }
@@ -163,73 +165,186 @@ nonisolated enum MockExamEngine {
 
 @MainActor @Observable final class MockHistoryStore {
     private(set) var history: MockHistory
+    private(set) var saveFailed = false
     let file: SaveFile<MockHistory>
+    private let onTimersChanged: ([String: MockDraft]) -> Void
 
-    init(save: SaveFile<MockHistory> = SaveFile(name: "mock-history")) {
+    init(save: SaveFile<MockHistory> = SaveFile(name: "mock-history"),
+         onTimersChanged: @escaping ([String: MockDraft]) -> Void = { _ in }) {
         file = save
+        self.onTimersChanged = onTimersChanged
         history = save.load() ?? MockHistory()
+    }
+
+    func refreshTimers() {
+        onTimersChanged(history.drafts ?? [:])
     }
 
     func attempts(for bank: ExamBank) -> [MockAttempt] {
         history.attempts.filter { $0.bankCode == bank.code }
     }
 
-    func record(_ attempt: MockAttempt) {
+    @discardableResult
+    func record(_ attempt: MockAttempt) -> Bool {
+        guard !history.attempts.contains(where: { $0.id == attempt.id }) else { return false }
+        if draft(forCode: attempt.bankCode)?.id == attempt.id {
+            history.drafts?[attempt.bankCode] = nil
+        }
         history.attempts.insert(attempt, at: 0)
         if history.attempts.count > 50 {
             history.attempts = Array(history.attempts.prefix(50))
         }
-        file.saveLoggingErrors(history)
+        persist()
+        refreshTimers()
+        return true
     }
 
     func delete(id: UUID) {
         history.attempts.removeAll { $0.id == id }
-        file.saveLoggingErrors(history)
+        persist()
     }
 
     func replaceHistory(_ newHistory: MockHistory) {
         history = newHistory
-        file.saveLoggingErrors(history)
+        persist()
+        refreshTimers()
+    }
+
+    func draft(forCode code: String) -> MockDraft? {
+        history.drafts?[code]
+    }
+
+    func discard(_ draft: MockDraft) {
+        guard self.draft(forCode: draft.bankCode)?.id == draft.id else { return }
+        history.drafts?[draft.bankCode] = nil
+        persist()
+        refreshTimers()
+    }
+
+    /// Install a new session or reconstruct the saved one. Only the current draft
+    /// can write to its bank, so an old view cannot revive a discarded attempt.
+    func open(_ draft: MockDraft, bank: ExamBank, questions: [ExamQuestion],
+              now: @escaping () -> ContinuousClock.Instant = { .now },
+              wallNow: @escaping () -> Date = { .now }, onComplete: @escaping (MockAttempt) -> Void) -> MockSession? {
+        guard draft.bankCode == bank.code, !history.attempts.contains(where: { $0.id == draft.id }),
+              self.draft(forCode: bank.code) == nil || self.draft(forCode: bank.code) == draft,
+              let ordered = draft.resolve(in: questions) else { return nil }
+        let session = MockSession(bank: bank, questions: ordered, timeLimitSeconds: draft.timeLimitSeconds,
+                                  optSeed: draft.optSeed, now: now, draft: draft, wallNow: wallNow,
+                                  onChange: { [weak self] value in
+            guard let self, let previous = self.draft(forCode: bank.code), previous.id == value.id else { return }
+            self.history.drafts?[bank.code] = value
+            self.persist()
+            if previous.isPaused != value.isPaused { self.refreshTimers() }
+        }, onSubmit: { [weak self] attempt in
+            guard let self, self.draft(forCode: bank.code)?.id == attempt.id, self.record(attempt) else { return }
+            onComplete(attempt)
+        })
+        if history.drafts == nil { history.drafts = [:] }
+        history.drafts?[bank.code] = session.snapshot()
+        session.tick()
+        if !session.isSubmitted {
+            persist()
+            refreshTimers()
+        }
+        return session
+    }
+
+    func persist() {
+        do {
+            try file.save(history)
+            saveFailed = false
+        } catch {
+            saveFailed = true
+        }
     }
 }
 
 /// Active timed mock exam session state.
 @MainActor @Observable final class MockSession {
+    let id: UUID
     let bank: ExamBank
     let questions: [ExamQuestion]
     let optSeed: UInt32
     let timeLimitSeconds: Int
 
-    var pos = 0
-    var answers: [String: [String]] = [:]
-    var flagged: Set<String> = []
+    private(set) var pos = 0
+    private(set) var answers: [String: [String]] = [:]
+    private(set) var flagged: Set<String> = []
     private(set) var remainingSeconds: Int
-    /// Pausing freezes the time left; resuming sets a new deadline from it.
-    var isPaused = false {
-        didSet {
-            guard isPaused != oldValue, !isSubmitted else { return }
-            if isPaused { remainingSeconds = secondsLeft() } else { deadline = now() + .seconds(remainingSeconds) }
+    /// Shift the exact deadline by time paused. Reusing the rounded display
+    /// seconds would grant up to a second of extra time on every pause.
+    private var pausedAt: ContinuousClock.Instant?
+    var isPaused: Bool {
+        get { pausedAt != nil }
+        set {
+            guard newValue != isPaused, !isSubmitted else { return }
+            let instant = now()
+            if let pausedAt {
+                deadline += instant - pausedAt
+                self.pausedAt = nil
+            } else if instant >= deadline {
+                submit()
+            } else {
+                pausedAt = instant
+                remainingSeconds = secondsLeft()
+            }
+            saveChanges()
         }
     }
     private(set) var result: MockAttempt?
     // The clock keeps running while the app is suspended, so time away from the app still counts.
     private let now: () -> ContinuousClock.Instant
+    private let wallNow: () -> Date
+    private let onChange: ((MockDraft) -> Void)?
+    private let signatures: [String: UInt32]
+    private let onSubmit: (MockAttempt) -> Void
     private var deadline: ContinuousClock.Instant
 
     init(bank: ExamBank, questions: [ExamQuestion], timeLimitSeconds: Int, optSeed: UInt32 = .random(in: 1...UInt32.max),
-         now: @escaping () -> ContinuousClock.Instant = { ContinuousClock.now }) {
+         now: @escaping () -> ContinuousClock.Instant = { ContinuousClock.now },
+         draft: MockDraft? = nil, wallNow: @escaping () -> Date = { .now },
+         onChange: ((MockDraft) -> Void)? = nil,
+         onSubmit: @escaping (MockAttempt) -> Void = { _ in }) {
+        self.id = draft?.id ?? UUID()
+        self.wallNow = wallNow
+        self.onChange = onChange
+        self.signatures = draft?.signatures ?? MockDraft.signatures(for: questions)
         self.bank = bank
         self.questions = questions
         self.timeLimitSeconds = timeLimitSeconds
         self.remainingSeconds = timeLimitSeconds
         self.optSeed = optSeed
         self.now = now
-        deadline = now() + .seconds(timeLimitSeconds)
+        self.onSubmit = onSubmit
+        let instant = now()
+        let seconds = draft?.secondsLeft(at: wallNow()) ?? Double(timeLimitSeconds)
+        deadline = instant + .seconds(seconds)
+        if let draft {
+            answers = draft.answers
+            flagged = draft.flagged
+            pos = questions.firstIndex { $0.key == draft.currentKey } ?? 0
+            pausedAt = draft.isPaused ? instant : nil
+            remainingSeconds = Int(ceil(seconds))
+        }
+    }
+
+    func snapshot() -> MockDraft {
+        let left = (deadline - (pausedAt ?? now())).components
+        let seconds = max(0, Double(left.seconds) + Double(left.attoseconds) / 1e18)
+        return MockDraft(id: id, bankCode: bank.code, keys: questions.map(\.key), signatures: signatures,
+                         currentKey: current?.key ?? "", optSeed: optSeed, timeLimitSeconds: timeLimitSeconds,
+                         answers: answers, flagged: flagged, remaining: seconds,
+                         runningSince: isPaused ? nil : wallNow().timeIntervalSince1970)
+    }
+
+    private func saveChanges() {
+        if !isSubmitted { onChange?(snapshot()) }
     }
 
     /// Whole seconds to the deadline, rounded up as a countdown shows them.
     private func secondsLeft() -> Int {
-        let left = (deadline - now()).components
+        let left = (deadline - (pausedAt ?? now())).components
         return max(0, Int(left.seconds) + (left.attoseconds > 0 ? 1 : 0))
     }
 
@@ -256,16 +371,19 @@ nonisolated enum MockExamEngine {
         } else {
             answers[q.key] = [originalLabel]
         }
+        saveChanges()
     }
 
     func toggleFlag() {
-        guard let key = current?.key else { return }
+        guard !isSubmitted, let key = current?.key else { return }
         if flagged.contains(key) { flagged.remove(key) } else { flagged.insert(key) }
+        saveChanges()
     }
 
     func go(to index: Int) {
-        guard !questions.isEmpty else { return }
+        guard !isSubmitted, !questions.isEmpty else { return }
         pos = min(max(0, index), questions.count - 1)
+        saveChanges()
     }
 
     func tick() {
@@ -276,13 +394,16 @@ nonisolated enum MockExamEngine {
         }
     }
 
+    @discardableResult
     func submit() -> MockAttempt {
         if let existing = result { return existing }
         if !isPaused { remainingSeconds = secondsLeft() }
         let elapsed = max(0, timeLimitSeconds - remainingSeconds)
         let attempt = MockExamEngine.grade(questions: questions, bank: bank, answers: answers,
-                                           durationSeconds: elapsed, timeLimitSeconds: timeLimitSeconds)
+                                           durationSeconds: elapsed, timeLimitSeconds: timeLimitSeconds,
+                                           date: wallNow(), id: id)
         result = attempt
+        onSubmit(attempt)
         return attempt
     }
 }
