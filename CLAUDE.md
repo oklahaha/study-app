@@ -94,6 +94,12 @@ to port.
   `Backup`), `DSAI/` (also `DSAILink`, notes ↔ cards/MCQs matched by unit label), `Search/` (offline search
   over every source), `Analytics/` (activity, exam readiness, SRS maturity, forecast, leeches). Timed mock
   exams are `Quiz/MockExam` and `MockExamView`.
+- `MockHistory.drafts` holds optional checkpoints by bank. Save the result and remove its draft in one write.
+  Missed-question retries use an in-memory `QuizStore` and leave regular practice answers untouched.
+- `MockTimerScheduler` uses each running draft’s deadline for local alerts and the `MockTimerExtension` Live
+  Activity. `MockTimerShared/` belongs to both targets. Daily reminders use separate notification IDs.
+- Use `Library.openStudyNote` from a quiz or flashcard so Back returns there. Use `openNote` for global navigation.
+- `Library` builds one shared offline search index after loading the study banks and notes.
 - Pure ports of the web `lib/` live in `Shared/` (`Hash`, `Format`, `Rich`, `DeckFilter`), `Quiz/` (`Presenter`,
   `QuizRun`) and `Flashcards/` (`SRS`); their tests port the web's test cases plus parity values from node.
 - `@Observable` main-actor stores (`QuizStore`, `FlashcardStore`, `AppStore`, `MockHistoryStore`) save JSON in
