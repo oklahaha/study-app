@@ -49,6 +49,9 @@ struct ContentTests {
         #expect(!question(["A", "B", "C", "D"], answers: ["E"]).isUsable)
         #expect(!question(["A"], answers: ["A"]).isUsable)
         #expect(!question(["A", "B"], answers: []).isUsable)
+        #expect(!question(["A", "A"], answers: ["A"]).isUsable)
+        #expect(!question(["A", "B"], answers: ["A", "A"]).isUsable)
+        #expect(!question((1...200).map(String.init), answers: ["1"]).isUsable)
         #expect(question(["A", "B", "C", "D"], answers: ["B"]).isUsable)
     }
 

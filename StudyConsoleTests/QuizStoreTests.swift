@@ -220,6 +220,7 @@ struct QuizStoreTests {
 
         s.setUnansweredOnly(true)
         #expect(Set(s.run) == ["3", "4", "5"])
+        #expect(s.bookmarkedCount == 1)
         #expect(!s.wrongOnly)
 
         s.setWrongOnly(true)
@@ -229,6 +230,8 @@ struct QuizStoreTests {
         s.setWrongOnly(false)
         s.setBookmarkedOnly(true)
         #expect(Set(s.run) == ["2", "4"])
+        #expect(s.unansweredCount == 1)
+        #expect(s.wrongCount == 1)
 
         // Opening a key hidden by the current filter clears filters and jumps straight to it.
         #expect(s.open(key: "3"))
@@ -255,6 +258,20 @@ struct QuizStoreTests {
 
         bookmarks.remove("4")
         #expect(s.bookmarkedCount == 1)
+    }
+
+    @Test func nextUnansweredKeepsPendingPicksWhenOnlyOtherQuestionsAreOutsideTheRun() throws {
+        try file.save(QuizSave(order: ["1", "2", "3"], answers: ["1": [], "2": ["A"]], bookmarkedOnly: true))
+        let s = QuizStore(items: items(3), save: file, cut: { _ in nil }, isBookmarked: { $0 != "3" })
+        #expect(!s.isRevealed)
+        s.select("B")
+        #expect(s.nextUnansweredIndex == nil)
+        #expect(!s.goToNextUnanswered())
+        s.go(to: s.pos)
+        #expect(s.pending == ["B"])
+        s.go(to: 1)
+        #expect(s.goToNextUnanswered())
+        #expect(s.current?.key == "1")
     }
 
     @Test func legacyQuizSaveDecodesWithoutNewFields() throws {

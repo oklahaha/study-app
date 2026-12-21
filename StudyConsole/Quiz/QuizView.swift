@@ -52,15 +52,15 @@ struct QuizView<Item: Quizzable, Card: View, Filter: View>: View {
             } else if store.wrongOnly {
                 emptySliceView(title: "No wrong answers here",
                                description: "No question in this filter has a wrong answer.",
-                               button: "Show all questions") { store.setWrongOnly(false) }
+                               button: "Clear wrong only") { store.setWrongOnly(false) }
             } else if store.unansweredOnly {
                 emptySliceView(title: "All answered",
                                description: "Every question in this filter has been answered.",
-                               button: "Show all questions") { store.setUnansweredOnly(false) }
+                               button: "Clear unanswered only") { store.setUnansweredOnly(false) }
             } else if store.bookmarkedOnly {
                 emptySliceView(title: "No bookmarked questions",
                                description: "Bookmark questions with the toolbar button to study them together.",
-                               button: "Show all questions") { store.setBookmarkedOnly(false) }
+                               button: "Clear bookmarked only") { store.setBookmarkedOnly(false) }
             } else if store.excludeNeedsReview {
                 emptySliceView(title: "No questions left",
                                description: "Every question in this filter is marked needs review.",
@@ -116,7 +116,7 @@ struct QuizView<Item: Quizzable, Card: View, Filter: View>: View {
                     Button("Next unanswered", systemImage: "forward.end") {
                         store.goToNextUnanswered()
                     }
-                    .disabled(store.run.isEmpty || store.unansweredCount == 0)
+                    .disabled(store.nextUnansweredIndex == nil)
                     Button("Jump to question", systemImage: "arrow.right.to.line") {
                         jumpText = ""
                         showJump = true

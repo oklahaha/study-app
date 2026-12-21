@@ -22,13 +22,13 @@ import Observation
     private var checkedThisRun: Set<String> = [] // Wrong only shows each question fresh until checked
     private let byKey: [String: Item]
     private let reviewKeys: Set<String>
-    private let file: SaveFile<QuizSave>
+    private let file: SaveFile<QuizSave>? // nil for untimed, in-memory mock retries
     private let cut: (QuizFilter) -> Set<String>?
     private let pruneFilter: (QuizFilter) -> QuizFilter
     private let onStudyAction: () -> Void
     private let isBookmarkedCheck: (String) -> Bool
 
-    init(items: [Item], save: SaveFile<QuizSave>, cut: @escaping (QuizFilter) -> Set<String>?,
+    init(items: [Item], save: SaveFile<QuizSave>?, cut: @escaping (QuizFilter) -> Set<String>?,
          prune: @escaping (QuizFilter) -> QuizFilter = { $0 },
          isBookmarked: @escaping (String) -> Bool = { _ in false },
          needsReview: (Item) -> Bool = { _ in false },
@@ -44,7 +44,7 @@ import Observation
         isBookmarkedCheck = isBookmarked
         self.onStudyAction = onStudyAction
 
-        let saved = save.load() ?? QuizSave()
+        let saved = save?.load() ?? QuizSave()
         order = []
         savedOrder = []
         answers = [:]
@@ -63,7 +63,7 @@ import Observation
     /// Revealed once answered; in Wrong only, once checked in this run.
     var isRevealed: Bool {
         guard let key = current?.key else { return false }
-        return wrongOnly ? checkedThisRun.contains(key) : answers[key] != nil
+        return wrongOnly ? checkedThisRun.contains(key) : outcome(for: key) != .unanswered
     }
 
     var canCheck: Bool {
@@ -88,21 +88,21 @@ import Observation
         return QuizRun.outcome(answers[key], answers: item.answers)
     }
 
-    /// Wrong answers within the section/deck filter (and review exclusion), whether or not Wrong only is on.
+    /// Each menu count previews the run with that toggle on and compatible filters retained.
     var wrongCount: Int {
         QuizRun.keys(order: order, cut: cut(filter), wrongOnly: true, unansweredOnly: false,
-                     bookmarkedOnly: false, isBookmarked: isBookmarkedCheck,
+                     bookmarkedOnly: bookmarkedOnly, isBookmarked: isBookmarkedCheck,
                      excludedKeys: excludeNeedsReview ? reviewKeys : [], outcome: outcome(for:)).count
     }
 
     var unansweredCount: Int {
         QuizRun.keys(order: order, cut: cut(filter), wrongOnly: false, unansweredOnly: true,
-                     bookmarkedOnly: false, isBookmarked: isBookmarkedCheck,
+                     bookmarkedOnly: bookmarkedOnly, isBookmarked: isBookmarkedCheck,
                      excludedKeys: excludeNeedsReview ? reviewKeys : [], outcome: outcome(for:)).count
     }
 
     var bookmarkedCount: Int {
-        QuizRun.keys(order: order, cut: cut(filter), wrongOnly: false, unansweredOnly: false,
+        QuizRun.keys(order: order, cut: cut(filter), wrongOnly: wrongOnly, unansweredOnly: unansweredOnly,
                      bookmarkedOnly: true, isBookmarked: isBookmarkedCheck,
                      excludedKeys: excludeNeedsReview ? reviewKeys : [], outcome: outcome(for:)).count
     }
@@ -139,7 +139,9 @@ import Observation
 
     func go(to index: Int) {
         guard !run.isEmpty else { return }
-        pos = min(max(0, index), run.count - 1)
+        let target = min(max(0, index), run.count - 1)
+        guard target != pos else { return }
+        pos = target
         pending = []
         persist()
     }
@@ -173,18 +175,22 @@ import Observation
         return false
     }
 
-    /// Moves to the next unanswered question in the current run (wrapping around once).
+    /// Only another question in this snapshot can be a destination. Wrapping back to
+    /// the current question would discard its pending picks without moving anywhere.
+    var nextUnansweredIndex: Int? {
+        guard run.count > 1 else { return nil }
+        for offset in 1..<run.count {
+            let candidate = (pos + offset) % run.count
+            if outcome(for: run[candidate]) == .unanswered { return candidate }
+        }
+        return nil
+    }
+
     @discardableResult
     func goToNextUnanswered() -> Bool {
-        guard !run.isEmpty else { return false }
-        for offset in 1...run.count {
-            let candidate = (pos + offset) % run.count
-            if outcome(for: run[candidate]) == .unanswered {
-                go(to: candidate)
-                return true
-            }
-        }
-        return false
+        guard let target = nextUnansweredIndex else { return false }
+        go(to: target)
+        return true
     }
 
     func setFilter(_ f: QuizFilter) {
@@ -292,6 +298,6 @@ import Observation
     }
 
     private func persist() {
-        file.saveLoggingErrors(snapshot())
+        file?.saveLoggingErrors(snapshot())
     }
 }

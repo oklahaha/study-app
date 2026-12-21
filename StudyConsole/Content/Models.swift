@@ -75,9 +75,13 @@ nonisolated protocol Quizzable: Identifiable, Sendable {
 }
 
 nonisolated extension Quizzable {
-    /// At least two options and at least one answer, every answer naming an option.
+    /// Each displayed letter A–Z must identify exactly one option. Repeated answer
+    /// labels would make the required pick count disagree with exact-set scoring.
     var isUsable: Bool {
-        optionLabels.count >= 2 && !answers.isEmpty && answers.allSatisfy(optionLabels.contains)
+        let labels = optionLabels
+        let unique = Set(labels)
+        return (2...26).contains(labels.count) && unique.count == labels.count
+            && !answers.isEmpty && Set(answers).count == answers.count && answers.allSatisfy(unique.contains)
     }
 }
 
