@@ -11,14 +11,14 @@ nonisolated enum NotesNav: Equatable, Sendable {
 /// A revision-notes lecture as a local web page: the note's HTML with the bundled KaTeX auto-render
 /// and notes.css, which resolve against the app bundle.
 nonisolated enum NotesPage {
-    static func html(for note: Note, theme: ColorScheme? = nil, fontScale: Double = 1.0) -> String {
+    static func html(for note: Note, theme: ColorScheme? = nil, fontScale: Double = 1.0, bodySize: Double = 17) -> String {
         let themeAttr: String = switch theme {
         case .light: #" data-theme="light""#
         case .dark: #" data-theme="dark""#
         default: ""
         }
         let clampedScale = min(1.4, max(0.85, fontScale))
-        let scaleStyle = String(format: "--note-scale: %.2f;", clampedScale)
+        let scaleStyle = String(format: "--note-scale: %.2f; --note-size: %.1fpx;", clampedScale, bodySize)
         return #"""
         <!DOCTYPE html>
         <html lang="zh-HK"\#(themeAttr) style="\#(scaleStyle)">

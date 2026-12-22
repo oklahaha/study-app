@@ -94,6 +94,7 @@ struct RootView: View {
             }
         }
         .preferredColorScheme(app.settings.colorScheme)
+        .onChange(of: app.settings.textSize, initial: true) { applyTextSize() }
         .task {
             await library.loadStudyContent()
             await library.loadNotes()
@@ -104,6 +105,17 @@ struct RootView: View {
             } else if phase == .background {
                 library.rescheduleReminders()
                 app.flushReadingPosition()
+            }
+        }
+    }
+
+    /// Set on the window scene because sheets don't inherit SwiftUI's `.dynamicTypeSize` from this view.
+    private func applyTextSize() {
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            if let size = app.settings.dynamicTypeSize {
+                scene.traitOverrides.preferredContentSizeCategory = UIContentSizeCategory(size)
+            } else {
+                scene.traitOverrides.remove(UITraitPreferredContentSizeCategory.self)
             }
         }
     }

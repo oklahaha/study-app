@@ -98,4 +98,24 @@ struct AppearanceTests {
         #expect(AppStore(save: file).settings.colorScheme == nil)
         #expect(AppSave(appearance: "sepia").colorScheme == nil)
     }
+
+    @Test func textSizeIsSavedAndASaveWithoutItFollowsTheSystem() throws {
+        let file: SaveFile<AppSave> = Fixtures.tempSave("app")
+        try file.save(AppSave())
+        let store = AppStore(save: file)
+        #expect(store.settings.dynamicTypeSize == nil)
+
+        store.setTextSize(.accessibility2)
+        #expect(AppStore(save: file).settings.dynamicTypeSize == .accessibility2)
+        store.setTextSize(nil)
+        #expect(AppStore(save: file).settings.dynamicTypeSize == nil)
+
+        // An out-of-range value from a damaged or edited backup is pulled into range.
+        for (stored, expected) in [(99, DynamicTypeSize.accessibility5), (-1, .xSmall)] {
+            var save = AppSave()
+            save.textSize = stored
+            let decoded = try JSONDecoder().decode(AppSave.self, from: JSONEncoder().encode(save))
+            #expect(decoded.dynamicTypeSize == expected)
+        }
+    }
 }

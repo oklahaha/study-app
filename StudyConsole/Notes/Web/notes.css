@@ -5,6 +5,7 @@
 
 :root {
   color-scheme: light dark;
+  --note-size: 17px;
   --note-scale: 1;
   --bg: #ffffff;
   --text: #1c1c1e;
@@ -65,9 +66,8 @@ html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; padding: 12px 16px 48px; background: var(--bg); }
 
 .notes-prose {
-  font: -apple-system-body; /* follows Dynamic Type */
   font-family: -apple-system, "PingFang HK", "PingFang TC", system-ui, sans-serif;
-  font-size: calc(100% * var(--note-scale, 1));
+  font-size: calc(var(--note-size) * var(--note-scale)); /* --note-size is the app's body text size */
   line-height: 1.8;
   color: var(--text);
   overflow-wrap: break-word;

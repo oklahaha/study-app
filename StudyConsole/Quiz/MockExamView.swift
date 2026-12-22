@@ -29,6 +29,7 @@ private struct MockExamFlowView: View {
     @State private var reviewQuestionIndex: Int?
     @State private var retryAttempt: MockAttempt?
     @State private var confirmDiscard = false
+    @State private var attemptToDelete: MockAttempt?
 
     enum ReviewFilter: String, CaseIterable, Identifiable {
         case missed = "Missed"
@@ -102,10 +103,20 @@ private struct MockExamFlowView: View {
                             missedActions(attempt)
                         }
                         .padding(.vertical, 3)
+                        .swipeActions(allowsFullSwipe: false) {
+                            // No destructive role: the row would slide away before the alert is answered.
+                            Button("Delete", systemImage: "trash") { attemptToDelete = attempt }
+                                .tint(.red)
+                        }
                     }
-                    .onDelete { indices in
-                        for i in indices { library.mockHistory.delete(id: attempts[i].id) }
-                    }
+                }
+                .alert("Delete this attempt?", isPresented: Binding(get: { attemptToDelete != nil },
+                                                                    set: { if !$0 { attemptToDelete = nil } }),
+                       presenting: attemptToDelete) { attempt in
+                    Button("Delete", role: .destructive) { library.mockHistory.delete(id: attempt.id) }
+                    Button("Cancel", role: .cancel) {}
+                } message: { attempt in
+                    Text("The \(attempt.percent)% result from \(attempt.date.formatted(date: .abbreviated, time: .shortened)) is erased. You can't undo this.")
                 }
             }
         }
@@ -169,7 +180,9 @@ private struct MockExamFlowView: View {
                     Button {
                         openMock(draft)
                     } label: {
-                        Label("Resume exam", systemImage: "play.fill").frame(maxWidth: .infinity)
+                        Label("Resume exam", systemImage: "play.fill")
+                            .labelStyle(.titleAndIcon) // a list row's own style tints the icon the button's colour
+                            .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
                 }
@@ -188,10 +201,11 @@ private struct MockExamFlowView: View {
                     .font(.subheadline)
             }
             Button("Discard saved exam", role: .destructive) { confirmDiscard = true }
-                .confirmationDialog("Discard this unfinished exam and its answers?", isPresented: $confirmDiscard,
-                                    titleVisibility: .visible) {
-                    Button("Discard exam", role: .destructive) { library.mockHistory.discard(draft) }
+                .alert("Discard this exam?", isPresented: $confirmDiscard) {
+                    Button("Discard", role: .destructive) { library.mockHistory.discard(draft) }
                     Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("The unfinished exam and its answers are erased. You can't undo this.")
                 }
         } header: {
             Text("In progress")
@@ -286,6 +300,15 @@ private struct MockExamFlowView: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button("Exit") { showQuitConfirm = true }
+                    .confirmationDialog("Leave this mock exam?", isPresented: $showQuitConfirm, titleVisibility: .visible) {
+                        Button("Pause and save for later") {
+                            session.isPaused = true
+                            if !session.isSubmitted { self.session = nil }
+                        }
+                        Button("Discard mock", role: .destructive) { confirmDiscard = true }
+                        Button("Submit instead") { session.submit() }
+                        Button("Keep going", role: .cancel) {}
+                    }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if let q = session.current {
@@ -308,29 +331,16 @@ private struct MockExamFlowView: View {
         .sheet(isPresented: $showNavigator) {
             MockNavigatorSheet(session: session)
         }
-        .confirmationDialog("Submit mock exam now?", isPresented: $showSubmitConfirm, titleVisibility: .visible) {
-            Button("Submit exam") { session.submit() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            let unanswered = session.questions.count - session.answeredCount
-            let flagged = session.flagged.count
-            Text("\(session.answeredCount) of \(session.questions.count) answered"
-                 + (unanswered > 0 ? " · \(unanswered) unanswered" : "")
-                 + (flagged > 0 ? " · \(flagged) flagged" : "") + ".")
-        }
-        .confirmationDialog("Leave this mock exam?", isPresented: $showQuitConfirm, titleVisibility: .visible) {
-            Button("Pause and save for later") {
-                session.isPaused = true
-                if !session.isSubmitted { self.session = nil }
-            }
-            Button("Discard mock", role: .destructive) {
+        .alert("Discard this exam?", isPresented: $confirmDiscard) {
+            Button("Discard", role: .destructive) {
                 if let draft = library.mockHistory.draft(forCode: bank.code), draft.id == session.id {
                     library.mockHistory.discard(draft)
                 }
                 self.session = nil
             }
-            Button("Submit instead") { session.submit() }
-            Button("Keep going", role: .cancel) {}
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The unfinished exam and its answers are erased. You can't undo this.")
         }
         .task(id: session.isSubmitted) {
             while !session.isSubmitted && !Task.isCancelled {
@@ -362,12 +372,21 @@ private struct MockExamFlowView: View {
 
             Spacer()
 
+            let submit = Button("Submit") { showSubmitConfirm = true }
+                .confirmationDialog("Submit mock exam now?", isPresented: $showSubmitConfirm, titleVisibility: .visible) {
+                    Button("Submit exam") { session.submit() }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    let unanswered = session.questions.count - session.answeredCount
+                    let flagged = session.flagged.count
+                    Text("\(session.answeredCount) of \(session.questions.count) answered"
+                         + (unanswered > 0 ? " · \(unanswered) unanswered" : "")
+                         + (flagged > 0 ? " · \(flagged) flagged" : "") + ".")
+                }
             if session.pos >= session.questions.count - 1 {
-                Button("Submit") { showSubmitConfirm = true }
-                    .buttonStyle(.borderedProminent)
+                submit.buttonStyle(.borderedProminent)
             } else {
-                Button("Submit") { showSubmitConfirm = true }
-                    .buttonStyle(.bordered)
+                submit.buttonStyle(.bordered)
                 Spacer()
                 Button { session.go(to: session.pos + 1) } label: {
                     NavLabel(title: "Next", systemImage: "chevron.forward", iconOnly: iconOnly, trailingIcon: true)
@@ -510,6 +529,7 @@ private struct MockExamFlowView: View {
         showNavigator = false
         showSubmitConfirm = false
         showQuitConfirm = false
+        confirmDiscard = false
         session = library.mockHistory.open(draft, bank: bank, questions: questions) { [app] attempt in
             app.recordStudyAction()
             Haptics.verdict(correct: attempt.passed)

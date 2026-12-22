@@ -1,13 +1,14 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// App settings: appearance, daily reminder, and offline JSON backup/restore.
+/// App settings: appearance, text size, daily reminder, and offline JSON backup/restore.
 struct SettingsView: View {
     @Environment(AppStore.self) private var app
     @Environment(Library.self) private var library
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var denied = false
     @State private var exportDocument: BackupDocument?
@@ -20,6 +21,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                textSizeSection // first, so growing rows can't push the slider away while it's dragged
                 Section("Appearance") {
                     Picker("Appearance", selection: Binding(get: { app.settings.colorScheme },
                                                             set: { app.setAppearance($0) })) {
@@ -63,6 +65,7 @@ struct SettingsView: View {
                     Text("Save or restore quiz progress, flashcard schedules, streaks, bookmarks, mock history and unfinished exams as a local JSON file. Running timers keep counting down.")
                 }
             }
+            .tint(Color(.accent)) // green switches would read as "right"
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -89,18 +92,16 @@ struct SettingsView: View {
             .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json]) { result in
                 handleImport(result)
             }
-            .confirmationDialog("Export without \((unreadableModes ?? []).formatted(.list(type: .and)))?",
-                                isPresented: Binding(get: { unreadableModes != nil }, set: { if !$0 { unreadableModes = nil } }),
-                                titleVisibility: .visible) {
-                Button("Export without it") { export(omittingUnreadable: true) }
+            .alert("Export without \((unreadableModes ?? []).formatted(.list(type: .and)))?",
+                   isPresented: Binding(get: { unreadableModes != nil }, set: { if !$0 { unreadableModes = nil } })) {
+                Button("Export anyway") { export(omittingUnreadable: true) }
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("Their saved progress couldn't be read, so the backup will leave them out, and restoring the backup won't change them.")
             }
-            .confirmationDialog("Restore progress from this backup?",
-                                isPresented: Binding(get: { pendingImport != nil }, set: { if !$0 { pendingImport = nil } }),
-                                titleVisibility: .visible) {
-                Button("Restore and replace current progress", role: .destructive) {
+            .alert("Replace current progress?",
+                   isPresented: Binding(get: { pendingImport != nil }, set: { if !$0 { pendingImport = nil } })) {
+                Button("Restore", role: .destructive) {
                     if let bundle = pendingImport {
                         pendingImport = nil
                         do {
@@ -117,7 +118,7 @@ struct SettingsView: View {
                 Button("Cancel", role: .cancel) { pendingImport = nil }
             } message: {
                 if let date = pendingImport?.exportedAt {
-                    Text("Exported \(date.formatted(date: .abbreviated, time: .shortened)). Current progress for included modes will be replaced.")
+                    Text("Exported \(date.formatted(date: .abbreviated, time: .shortened)). This overwrites your current progress for everything in the backup.")
                 }
             }
             .alert("Backup", isPresented: Binding(get: { statusMessage != nil }, set: { if !$0 { statusMessage = nil } })) {
@@ -125,6 +126,30 @@ struct SettingsView: View {
             } message: {
                 Text(statusMessage ?? "")
             }
+        }
+    }
+
+    private var textSizeSection: some View {
+        Section {
+            if let size = app.settings.textSize {
+                let sizes = DynamicTypeSize.allCases
+                Slider(value: Binding(get: { Double(size) }, set: { app.setTextSize(sizes[Int($0.rounded())]) }),
+                       in: 0...Double(sizes.count - 1), step: 1) {
+                    Text("Text size")
+                } minimumValueLabel: {
+                    Image(systemName: "textformat.size.smaller")
+                } maximumValueLabel: {
+                    Image(systemName: "textformat.size.larger")
+                }
+                .accessibilityValue("\(size + 1) of \(sizes.count)")
+                .dynamicTypeSize(.large) // the track must not change width under the finger
+            }
+            Toggle("Match system text size", isOn: Binding(get: { app.settings.textSize == nil },
+                                                           set: { app.setTextSize($0 ? nil : dynamicTypeSize) }))
+        } header: {
+            Text("Text size")
+        } footer: {
+            Text("Applies to questions, flashcards and notes.")
         }
     }
 

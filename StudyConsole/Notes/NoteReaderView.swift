@@ -9,6 +9,7 @@ struct NoteReaderView: View {
     private let app: AppStore
 
     @Environment(Library.self) private var library
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var page: WebPage
     @State private var showFind = false
     @State private var allowScrollSaving = false
@@ -29,6 +30,11 @@ struct NoteReaderView: View {
         _page = State(initialValue: WebPage(configuration: configuration, navigationDecider: NotesDecider(
             onNote: { app.dsaiPath.append(.note($0)) },
             onExternal: { UIApplication.shared.open($0) })))
+    }
+
+    private var bodySize: Double {
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
+        return UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits).pointSize
     }
 
     private var siblings: [Note] { notes.filter { $0.course == note.course } }
@@ -76,7 +82,7 @@ struct NoteReaderView: View {
                         Menu("Practice", systemImage: "bolt") {
                             practiceOptions
                         }
-                        Menu("Text size", systemImage: "textformat.size") {
+                        Menu("Notes text size", systemImage: "textformat.size") {
                             ForEach(Self.fontScales, id: \.value) { option in
                                 Button {
                                     app.setNoteFontScale(option.value)
@@ -111,7 +117,8 @@ struct NoteReaderView: View {
                 app.flushReadingPosition() // the note just left, when Previous / Next switch in place
                 allowScrollSaving = false
                 app.recordNoteOpened(note.slug)
-                let html = NotesPage.html(for: note, theme: app.settings.colorScheme, fontScale: app.settings.noteFontScale)
+                let html = NotesPage.html(for: note, theme: app.settings.colorScheme,
+                                          fontScale: app.settings.noteFontScale, bodySize: bodySize)
                 do {
                     for try await event in page.load(html: html, baseURL: NotesPage.baseURL) {
                         if case .finished = event {
@@ -134,6 +141,13 @@ struct NoteReaderView: View {
                     _ = try? await page.callJavaScript(
                         "document.documentElement.style.setProperty('--note-scale', String(scale))",
                         arguments: ["scale": scale])
+                }
+            }
+            .onChange(of: bodySize) { _, size in
+                Task {
+                    _ = try? await page.callJavaScript(
+                        "document.documentElement.style.setProperty('--note-size', size + 'px')",
+                        arguments: ["size": size])
                 }
             }
     }

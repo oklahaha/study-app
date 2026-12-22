@@ -50,9 +50,7 @@ struct SearchView: View {
                                     Text(hit.subtitle)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
-                                    Text(hit.title)
-                                        .font(.subheadline)
-                                        .lineLimit(2)
+                                    title(hit).lineLimit(2)
                                     if let snippet = hit.snippet, !snippet.isEmpty {
                                         Text(snippet)
                                             .font(.caption)
@@ -110,6 +108,14 @@ struct SearchView: View {
                     library.openNote(slug: slug)
                 }
             }
+        }
+    }
+
+    /// Only DSAI text marks up formulas and code; in the exam banks a "$" is a dollar.
+    @ViewBuilder private func title(_ hit: SearchHit) -> some View {
+        switch hit.kind {
+        case .flashcard, .dsaiQuiz: RichText(hit.title, style: .subheadline, allowFormulaZoom: false)
+        case .note, .pmle, .aif: Text(hit.title).font(.subheadline)
         }
     }
 

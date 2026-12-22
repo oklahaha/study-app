@@ -330,9 +330,11 @@ private struct LimitsView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .presentationDetents([.medium, .large])
-            .confirmationDialog("Forget every card's review history and start over?", isPresented: $confirmReset,
-                                titleVisibility: .visible) {
+            .alert("Reset review history?", isPresented: $confirmReset) {
                 Button("Reset", role: .destructive) { store.resetHistory() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Every card's schedule is erased and the deck starts over. You can't undo this.")
             }
         }
     }

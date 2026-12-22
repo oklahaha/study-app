@@ -99,6 +99,10 @@ to port.
 - `MockTimerScheduler` uses each running draft’s deadline for local alerts and the `MockTimerExtension` Live
   Activity. `MockTimerShared/` belongs to both targets. Daily reminders use separate notification IDs.
 - Use `Library.openStudyNote` from a quiz or flashcard so Back returns there. Use `openNote` for global navigation.
+- Text size (`AppSave.textSize`, nil follows iOS) is set on the window scene's `traitOverrides`: sheets ignore a root
+  `.dynamicTypeSize`. The notes page gets the same size as `--note-size`, times its own `--note-scale`.
+- Anything that erases progress asks in an `.alert` with Cancel. Other choices use a `.confirmationDialog` attached to
+  the button that opens it, since iOS points the box at the view it is attached to.
 - `Library` builds one shared offline search index after loading the study banks and notes.
 - Pure ports of the web `lib/` live in `Shared/` (`Hash`, `Format`, `Rich`, `DeckFilter`), `Quiz/` (`Presenter`,
   `QuizRun`) and `Flashcards/` (`SRS`); their tests port the web's test cases plus parity values from node.

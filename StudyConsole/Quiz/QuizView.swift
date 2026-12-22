@@ -153,9 +153,11 @@ struct QuizView<Item: Quizzable, Card: View, Filter: View>: View {
         } message: {
             Text(jumpError ?? "")
         }
-        .confirmationDialog("Reset all progress and answers, and reshuffle?", isPresented: $showReset,
-                            titleVisibility: .visible) {
+        .alert("Reset this quiz?", isPresented: $showReset) {
             Button("Reset", role: .destructive) { store.reset() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("All your answers here are erased and the questions are reshuffled. You can't undo this.")
         }
     }
 
@@ -295,6 +297,8 @@ struct FilterChip: View {
             .padding(.vertical, 5)
             .background(Color(.accent).opacity(0.14), in: .capsule)
             .foregroundStyle(Color(.accent))
+            .frame(minHeight: 44)
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Clear \(title) filter")

@@ -81,6 +81,8 @@ nonisolated struct AppSave: Codable, Equatable, Sendable {
     var lastOpenedNote: String? = nil
     var readNotes: [String] = []
     var noteFontScale: Double = 1.0
+    /// Position in `DynamicTypeSize.allCases`; nil follows the system. Optional so older saves and backups still load.
+    var textSize: Int?
 
     init(version: Int = 1, reminderOn: Bool = false, reminderHour: Int = 19, reminderMinute: Int = 0,
          activity: ActivityLog = ActivityLog(), appearance: String? = nil, bookmarks: Bookmarks = Bookmarks(),
@@ -112,7 +114,11 @@ nonisolated struct AppSave: Codable, Equatable, Sendable {
         lastOpenedNote = try c.decodeIfPresent(String.self, forKey: .lastOpenedNote)
         readNotes = try c.decodeIfPresent([String].self, forKey: .readNotes) ?? []
         noteFontScale = min(1.4, max(0.85, try c.decodeIfPresent(Double.self, forKey: .noteFontScale) ?? 1.0))
+        textSize = try c.decodeIfPresent(Int.self, forKey: .textSize)
+            .map { min(DynamicTypeSize.allCases.count - 1, max(0, $0)) }
     }
+
+    var dynamicTypeSize: DynamicTypeSize? { textSize.map { DynamicTypeSize.allCases[$0] } }
 
     var colorScheme: ColorScheme? {
         switch appearance {
@@ -181,6 +187,12 @@ nonisolated struct AppSave: Codable, Equatable, Sendable {
 
     func setAppearance(_ scheme: ColorScheme?) {
         settings.appearance = scheme == .dark ? "dark" : scheme == .light ? "light" : nil
+        persist()
+    }
+
+    /// nil follows the system's text size.
+    func setTextSize(_ size: DynamicTypeSize?) {
+        settings.textSize = size.flatMap { DynamicTypeSize.allCases.firstIndex(of: $0) }
         persist()
     }
 

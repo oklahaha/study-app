@@ -59,6 +59,7 @@ struct NotesPageTests {
         let dark = NotesPage.html(for: note, theme: .dark, fontScale: 1.15)
         #expect(dark.contains(#"data-theme="dark""#))
         #expect(dark.contains("--note-scale: 1.15;"))
+        #expect(dark.contains("--note-size: 17.0px;"))
 
         let light = NotesPage.html(for: note, theme: .light, fontScale: 0.85)
         #expect(light.contains(#"data-theme="light""#))

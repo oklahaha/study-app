@@ -47,7 +47,7 @@ struct TodayView: View {
                             .frame(maxWidth: .infinity)
                             .accessibilityElement(children: .combine)
                             .accessibilityLabel(day.date.formatted(.dateTime.weekday(.wide)))
-                            .accessibilityValue(day.count == 0 ? "no activity" : "\(day.count) actions")
+                            .accessibilityValue(day.count == 0 ? "no activity" : "\(day.count) action\(day.count == 1 ? "" : "s")")
                         }
                     }
                 }
